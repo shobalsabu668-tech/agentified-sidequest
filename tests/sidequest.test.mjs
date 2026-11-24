@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseMessage, searchTerms, hasTerm, findPlans, fitTime, fitBudget, relevanceScore, TIME_OPTIONS, BUDGET_OPTIONS, VIBE_QUESTION } from "../sidequest/planner.js";
+import { parseMessage, searchTerms, hasTerm, findPlans, nearMisses, fitTime, fitBudget, relevanceScore, TIME_OPTIONS, BUDGET_OPTIONS, VIBE_QUESTION } from "../sidequest/planner.js";
 import { ACTIVITIES as MAKER } from "../publishers/maker-studio/activities.js";
 import { ACTIVITIES as GAMES } from "../publishers/campus-games/activities.js";
 
@@ -24,6 +24,8 @@ test("off-topic and unknown messages get a reply and never start a plan", () => 
     assert.equal(parsed.kind, "unknown", message);
     assert.deepEqual(parsed.patch, {}, message);
     assert.match(parsed.reply, /campus/i, message);
+    // Quick chat says it is not an AI and points to the AI agent, which can reply.
+    assert.match(parsed.reply, /not an AI.*AI agent/, message);
   }
 });
 
@@ -73,6 +75,41 @@ test("greetings, thanks, help, booking and reset get replies without changing ch
   assert.match(booking.reply, /can’t book/);
   assert.equal(parseMessage("start over").kind, "reset");
   for (const message of ["hey there", "thanks!", "can you book it for me?", "start over"]) assert.deepEqual(parseMessage(message).patch, {});
+});
+
+test("stretched spellings and chat shorthand read like the words they stand for", () => {
+  for (const message of ["hi", "HIII", "HEYY", "heyyy!!", "HELLOOOO", "yooo", "wassuppp", "heyy whats up", "hey, how r u?", "goood morninggg", "gm", "hi 👋", "heyyy :D"]) {
+    assert.equal(parseMessage(message).kind, "greeting", message);
+  }
+  assert.match(parseMessage("hii how are you").reply, /^Doing great/);
+  for (const message of ["thanksss", "TYSM!!", "thank u", "k thx", "coool", "byeee", "see ya", "gn"]) {
+    assert.equal(parseMessage(message).kind, "thanks", message);
+  }
+  for (const message of ["ok", "kk", "lolll", "lmaooo", "hahahaha", "yesss", "nah im good", "hmmmm"]) {
+    assert.equal(parseMessage(message).kind, "ack", message);
+    assert.deepEqual(parseMessage(message).patch, {}, message);
+  }
+  assert.deepEqual(parseMessage("cardsss for 30 minsss, freeee").patch, { timeMinutes: 30, budget: 0, activityRequest: "card" });
+  assert.deepEqual(parseMessage("an hr, no money, touch grass").patch, { timeMinutes: 60, budget: 0, mood: "move" });
+  assert.equal(parseMessage("idk u pick").assumedVibe, true);
+  assert.equal(parseMessage("im so boreddd").kind, "plan");
+  // Real words keep their double letters, and nothing becomes an activity by accident.
+  assert.deepEqual(searchTerms("jazz"), ["jazz"]);
+  assert.equal(parseMessage("constructor").kind, "unknown");
+  assert.equal(parseMessage("basketball").kind, "unknown");
+});
+
+test("\"quick\" means the shortest setting, even with more time free, and the reply says so", () => {
+  // The message a visitor sent, which used to get 40- and 45-minute two-stop plans.
+  const parsed = parseMessage("Make me a plan for a quick creative activity. I have around 1 hour and I can spend up to $8.");
+  assert.equal(parsed.kind, "plan");
+  assert.deepEqual(parsed.patch, { timeMinutes: 30, budget: 5, mood: "make" });
+  assert.match(parsed.notes.join(" "), /quick, so I kept it to 30 of your 60 minutes/);
+  const plans = findPlans(LISTS, { activityRequest: "", ...parsed.patch });
+  assert.deepEqual(plans.map((plan) => plan.stops.map((stop) => stop.item.id).join("+")), ["tiny-zine", "button-badge", "collage-kit"]);
+  assert.equal(parseMessage("something quick").patch.timeMinutes, 30);
+  // A stated time that already fits keeps its own note.
+  assert.match(parseMessage("quick, 20 minutes, something social").notes.join(" "), /shortest setting is 30 minutes/);
 });
 
 test("time or budget alone asks for an activity, then plans once one is known", () => {
@@ -173,6 +210,20 @@ test("nothing fits gives no plans; malformed listings are skipped", () => {
   assert.deepEqual(findPlans(broken, { mood: "meet", timeMinutes: 90, budget: 10, activityRequest: "" }), []);
 });
 
+test("near misses name the smallest bigger budget or time that gives plans", () => {
+  // "collage" costs $5: free finds nothing, up to $5 finds it, and more time alone does not.
+  const collage = nearMisses(LISTS, { mood: "make", timeMinutes: 30, budget: 0, activityRequest: "collage" });
+  assert.deepEqual(collage.map((miss) => miss.change), [{ budget: 5 }]);
+  assert.equal(collage[0].plans[0].stops[0].item.id, "collage-kit");
+  // Words no listing has: no change helps, so none is offered.
+  assert.deepEqual(nearMisses(LISTS, { mood: "make", timeMinutes: 60, budget: 0, activityRequest: "flower" }), []);
+  // Both limits go up together only when neither alone is enough.
+  const slow = [{ peer: LISTS[0].peer, activities: [{ id: "long", title: "Long paid session", duration: 45, cost: 5, moods: ["meet"] }] }, { peer: LISTS[1].peer, activities: [] }];
+  assert.deepEqual(nearMisses(slow, { mood: "meet", timeMinutes: 30, budget: 0, activityRequest: "" }).map((miss) => miss.change), [{ budget: 5, timeMinutes: 60 }]);
+  // Already at the top options: nothing bigger to offer.
+  assert.deepEqual(nearMisses(LISTS, { mood: "meet", timeMinutes: 90, budget: 10, activityRequest: "basketball" }), []);
+});
+
 test("the agent's page actions match the manifest and the planner's options", async () => {
   const { registerActions } = await import("../sidequest/site-actions.js");
   const registered = [];
@@ -190,6 +241,15 @@ test("the agent's page actions match the manifest and the planner's options", as
   assert.equal(set.execute({ budget: 3 }).ok, false);
   assert.equal(set.execute({ mood: "party" }).ok, false);
   assert.equal(set.execute({ activityRequest: "x".repeat(101) }).ok, false);
+  // The quest actions do what the page's buttons do, and refuse when there is nothing to act on.
+  const start = registered.find((action) => action.name === "start_quest");
+  const mark = registered.find((action) => action.name === "mark_stop_done");
+  assert.equal(start.effect, "write");
+  assert.equal(mark.effect, "write");
+  assert.deepEqual(start.inputSchema.required, ["option"]);
+  assert.deepEqual(mark.inputSchema.required, ["stop"]);
+  assert.equal(start.execute({ option: 1 }).ok, false);
+  assert.equal(mark.execute({ stop: 1 }).ok, false);
 });
 
 test("the hub's network, manifest and page name the same two partners", () => {
@@ -202,6 +262,8 @@ test("the hub's network, manifest and page name the same two partners", () => {
   assert.deepEqual(guide.tools.sort(), bases.map((base, index) => `${base}/${["maker_studio", "campus_games"][index]}`).sort());
   assert.match(guide.instructions, /website_set_sidequest_choices/);
   assert.match(guide.instructions, /website_build_sidequest/);
+  assert.match(guide.instructions, /website_start_quest/);
+  assert.match(guide.instructions, /website_mark_stop_done/);
   assert.match(guide.instructions, /never claim to book/i);
   for (const site of ["sidequest", "publishers/maker-studio", "publishers/campus-games"]) {
     assert.equal(json(`${site}/links.json`).version, 1, site);

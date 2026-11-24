@@ -8,7 +8,8 @@
 //
 //   S1  First load: neither group is contacted, the runtime is not loaded, and the hub's
 //       public agent files are readable by other origins (CORS).
-//   S2  Quick chat: an off-topic message gets a reply, opens no dialog, contacts no one.
+//   S2  Quick chat: an off-topic message gets a reply that offers the AI agent, opens no
+//       dialog, contacts no one.
 //   S3  Quick chat sets the planner from a message; the dialog names both origins and
 //       "Nothing personal"; Not now contacts no one.
 //   S4  Allow: both groups' public files are read with GET only, no Authorization header
@@ -30,6 +31,12 @@
 //   S11 Quick chat, the conversation a visitor reported, in a fresh tab: a vague request
 //       gets a vibe question and no dialog; "5$" sets the budget; the answer lists every
 //       option with its price; repeats say so; one dialog for the whole conversation.
+//   S12 No dead ends: words nothing matches show the vibe's options and say so, with the
+//       smallest bigger budget or time that would match; a group that cannot be reached
+//       gets a plain message; the agent's quest actions start an option and tick a stop,
+//       and its status shows the quest and the local time.
+//   S13 What quick chat cannot follow goes to the AI agent with one click: sent at once when
+//       the agent is ready, or waiting in its box until an AI provider is connected.
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -147,8 +154,9 @@ async function main() {
     // S2: off-topic.
     await say("What's the weather like today?");
     const offTopic = (await chatLines()).at(-1);
-    check("S2", !(await dialogOpen()) && groupRequests() === 0 && /campus/i.test(offTopic),
-      `dialog opened: ${await dialogOpen()}; group requests: ${groupRequests()}; reply: ${offTopic.slice(0, 90)}`);
+    const handoff = await client.evaluate(session, `document.querySelector("#chat-messages .chat-message:last-child .chat-handoff")?.textContent || ""`);
+    check("S2", !(await dialogOpen()) && groupRequests() === 0 && /campus/i.test(offTopic) && /Ask the AI agent/.test(handoff),
+      `dialog opened: ${await dialogOpen()}; group requests: ${groupRequests()}; reply: ${offTopic.slice(0, 90)}; offers the AI agent: ${/Ask the AI agent/.test(handoff)}`);
 
     // S3: the chat sets the planner; Not now contacts no one.
     await client.evaluate(session, `{ const i = document.querySelector("#chat-input"); i.value = "45 mins, no money, make a zine"; document.querySelector("#chat-form").requestSubmit(); "sent"; }`);
@@ -318,6 +326,7 @@ async function main() {
       }
       throw new Error(`No reply to "${text}"`);
     };
+    const hey = await talk("HEYY");
     const vague = await talk("i want to do something");
     const dialogsAfterVague = chatDialogs;
     const fiveSign = await talk("make me a sidequest for 5$");
@@ -325,12 +334,77 @@ async function main() {
     const seven = await talk("how about for 7 dollars");
     const chatChoices = JSON.parse(await client.evaluate(chat, `JSON.stringify(Sidequest.currentChoices())`));
     const chatProblems = await client.evaluate(chat, `[...window.__csp, ...window.__errors]`);
-    check("S11", dialogsAfterVague === 0 && /What kind of thing/.test(vague) && chatChoices.budget === 5 && chatChoices.mood === "meet"
+    check("S11", /What do you feel like doing/.test(hey) && dialogsAfterVague === 0 && /What kind of thing/.test(vague) && chatChoices.budget === 5 && chatChoices.mood === "meet"
       && /^Free: /m.test(fiveSign) && /^\$\d+: /m.test(fiveSign) && /picked this one/.test(fiveSign)
       && /Same 3 options as before/.test(fiveWords) && /Budgets go free, \$5 or \$10/.test(seven) && /Same 3 options as before/.test(seven)
       && chatDialogs === 1 && chatProblems.length === 0,
-      `vague request: dialog ${dialogsAfterVague > 0}, reply "${vague.slice(0, 40)}…"; planner after "5$": ${JSON.stringify(chatChoices)}; first answer lists a paid option: ${/^\$\d+: /m.test(fiveSign)}; repeats say so: ${/Same 3 options/.test(fiveWords)}/${/Same 3 options/.test(seven)}; $7 explained: ${/Budgets go free/.test(seven)}; dialogs in the whole conversation: ${chatDialogs}; CSP violations or page errors: ${chatProblems.length}`);
+      `"HEYY": "${hey.slice(0, 30)}…"; vague request: dialog ${dialogsAfterVague > 0}, reply "${vague.slice(0, 40)}…"; planner after "5$": ${JSON.stringify(chatChoices)}; first answer lists a paid option: ${/^\$\d+: /m.test(fiveSign)}; repeats say so: ${/Same 3 options/.test(fiveWords)}/${/Same 3 options/.test(seven)}; $7 explained: ${/Budgets go free/.test(seven)}; dialogs in the whole conversation: ${chatDialogs}; CSP violations or page errors: ${chatProblems.length}`);
     await shot(client, chat, path.join(shots, "sidequest-03-quick-chat.png"), ".side-agent");
+
+    // S12: near misses, a plain message for a group that is down, and the agent's quest
+    // actions (window.Sidequest holds the same functions as the agent's tools).
+    const openTab = async (block) => {
+      const tab = await client.send("Target.createTarget", { url: "about:blank" });
+      const { sessionId } = await client.send("Target.attachToTarget", { targetId: tab.targetId, flatten: true });
+      await client.send("Page.enable", {}, sessionId);
+      await client.send("Runtime.enable", {}, sessionId);
+      await client.send("Network.enable", {}, sessionId);
+      if (block) await client.send("Network.setBlockedURLs", { urls: block }, sessionId);
+      await client.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__csp = []; window.__errors = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI)); addEventListener("error", (e) => window.__errors.push(String(e.message))); addEventListener("unhandledrejection", (e) => window.__errors.push(String(e.reason?.message || e.reason)));` }, sessionId);
+      await client.send("Page.navigate", { url: HUB }, sessionId);
+      await waitFor(client, sessionId, `!!window.Sidequest && !!document.querySelector("#build-quest")`, "a fresh hub tab");
+      return sessionId;
+    };
+    // Build through the page's function, allowing the dialog if it opens.
+    const buildIn = async (sessionId) => {
+      await client.evaluate(sessionId, `window.__built = undefined; Sidequest.build().then((result) => { window.__built = result; }); "started"`);
+      const deadline = Date.now() + 20000;
+      while (Date.now() < deadline) {
+        if (await client.evaluate(sessionId, `document.querySelector("#contact-dialog").open`)) {
+          await client.evaluate(sessionId, `document.querySelector('#contact-dialog button[value="allow"]').click(), "allowed"`);
+        }
+        const built = await client.evaluate(sessionId, `window.__built`);
+        if (built) return built;
+        await sleep(150);
+      }
+      throw new Error("The build gave no result.");
+    };
+    const near = await openTab(null);
+    await client.evaluate(near, `Sidequest.setChoices({ mood: "make", timeMinutes: 60, budget: 0, activityRequest: "flower" }), "set"`);
+    const flower = await buildIn(near);
+    const flowerStatus = await client.evaluate(near, `document.querySelector("#planner-status").textContent`);
+    const flowerCards = await client.evaluate(near, `document.querySelectorAll("#quest-result .plan-card").length`);
+    await client.evaluate(near, `Sidequest.setChoices({ timeMinutes: 30, activityRequest: "collage" }), "set"`);
+    const collage = await buildIn(near);
+    const collageStatus = await client.evaluate(near, `document.querySelector("#planner-status").textContent`);
+    const started = await client.evaluate(near, `Sidequest.startOption({ option: 2 })`);
+    const ticked = await client.evaluate(near, `Sidequest.markStop({ stop: 1 })`);
+    const seen = await client.evaluate(near, `Sidequest.status()`);
+    const boxTicked = await client.evaluate(near, `document.querySelector(".active-quest .quest-route-list input[type=checkbox]").checked`);
+    const noSuchStop = await client.evaluate(near, `Sidequest.markStop({ stop: 9 })`);
+    const nearProblems = await client.evaluate(near, `[...window.__csp, ...window.__errors]`);
+    const down = await openTab(["http://localhost:8081/*"]);
+    await client.evaluate(down, `Sidequest.setChoices({ mood: "make", timeMinutes: 60, budget: 5, activityRequest: "" }), "set"`);
+    const unreachable = await buildIn(down);
+    check("S12", flower.ok && flower.requestMatched === false && flowerCards > 0 && /^Nothing matched “flower”/.test(flowerStatus)
+      && collage.ok && collage.requestMatched === false && collage.suggestions?.[0]?.change?.budget === 5 && /With up to \$5, “collage” would give 1 option, like Build a pocket collage/.test(collageStatus)
+      && started.ok && ticked.ok && seen.quest?.stops?.[0]?.done === true && boxTicked && typeof seen.quest?.wildcardChallenge === "string"
+      && /^\d\d:\d\d$/.test(seen.localTime) && noSuchStop.ok === false
+      && unreachable.ok === false && unreachable.reason === "Makers Studio isn’t answering right now. Try again in a minute." && nearProblems.length === 0,
+      `"flower": ok ${flower.ok}, requestMatched ${flower.requestMatched}, cards ${flowerCards}, status "${flowerStatus.slice(0, 60)}…"; "collage" at $0: suggestion ${JSON.stringify(collage.suggestions?.[0]?.change)}; agent started option 2: ${started.ok}, ticked stop 1: ${seen.quest?.stops?.[0]?.done}, box ticked: ${boxTicked}, wildcard: ${Boolean(seen.quest?.wildcardChallenge)}, local time ${seen.localTime}, stop 9 refused: ${noSuchStop.ok === false}; group down: "${unreachable.reason}"; CSP violations or page errors: ${nearProblems.length}`);
+
+    // S13: quick chat hands what it cannot follow to the AI agent.
+    const handTab = await openTab(null);
+    await client.evaluate(handTab, `{ const i = document.querySelector("#chat-input"); i.value = "tell me a joke"; document.querySelector("#chat-form").requestSubmit(); "sent"; }`);
+    await waitFor(client, handTab, `!!document.querySelector("#chat-messages .chat-handoff")`, "the Ask the AI agent button");
+    await client.evaluate(handTab, `document.querySelector("#chat-messages .chat-handoff").click(), "clicked"`);
+    await waitFor(client, handTab, `document.querySelector(".side-agent").dataset.mode === "ai" && ["ready", "needs-key"].includes(document.querySelector("#assistant-status")?.dataset.state)`, "the AI agent", 30000);
+    const agentState = await client.evaluate(handTab, `document.querySelector("#assistant-status").dataset.state`);
+    const handedOver = agentState === "ready"
+      ? await waitFor(client, handTab, `(() => { const all = [...document.querySelectorAll("#ns-msgs .ns-msg")].map((m) => m.innerText).join(" | "); return all.includes("UNSCRIPTED") ? all : null; })()`, "the agent's reply", 45000)
+      : await client.evaluate(handTab, `document.querySelector("#ns-input").value`);
+    check("S13", agentState === "ready" ? handedOver.includes("tell me a joke") && handedOver.includes("UNSCRIPTED") : handedOver === "tell me a joke",
+      `agent ${agentState}; ${agentState === "ready" ? `the agent got the message and answered: ${handedOver.slice(-90)}` : `the message waits in the agent's box: "${handedOver}"`}`);
   } catch (error) {
     check("RUN", false, error.stack || String(error));
   } finally {

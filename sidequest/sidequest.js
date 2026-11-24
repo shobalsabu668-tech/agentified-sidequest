@@ -6,7 +6,7 @@
 // visitor switches the chat to it (site.js), and it drives the same planner through the
 // actions in site-actions.js.
 import { ActionBridgeClient, sameOriginAsset } from "./runtime/action-transport.js";
-import { MOODS, TIME_OPTIONS, BUDGET_OPTIONS, parseMessage, findPlans } from "./planner.js";
+import { MOODS, TIME_OPTIONS, BUDGET_OPTIONS, parseMessage, findPlans, nearMisses } from "./planner.js";
 
 // scripts/retarget-sidequest.mjs rewrites these two base URLs for hosting.
 const PEERS = [
@@ -16,6 +16,8 @@ const PEERS = [
 const PROGRESS_KEY = "campus-sidequest-progress-v1";
 const CONSENT_KEY = "campus-sidequest-read-consent";
 const MODE_KEY = "campus-sidequest-chat-mode";
+// A message quick chat handed to the AI agent, kept until the agent is ready to take it.
+const HANDOFF_KEY = "campus-sidequest-ask-agent";
 const $ = (selector) => document.querySelector(selector);
 
 let lastPlan = null;
@@ -28,6 +30,8 @@ let lastOptionsSignature = null;
 // The groups' public lists, read after the visitor approved, kept for this visit so later
 // plans reuse them without asking again or contacting any site.
 let approvedLists = null;
+// The quest on the page, started by the visitor or by the agent, for the agent's status.
+let activeQuest = null;
 
 const storage = {
   get(area, key) { try { return window[area].getItem(key); } catch { return null; } },
@@ -93,6 +97,15 @@ const formatCost = (cost) => (cost === 0 ? "Free" : `$${cost}`);
 const budgetText = (budget) => (budget === 0 ? "free" : `up to $${budget}`);
 const requestLabel = (choices) => choices.activityRequest || MOODS[choices.mood]?.noun || "a campus break";
 const routeText = (plan) => plan.stops.map(({ item }) => item.title).join(" → ");
+const changeText = (change) => [change.timeMinutes && `${change.timeMinutes} minutes`, change.budget !== undefined && budgetText(change.budget)].filter(Boolean).join(" and ");
+const optionCount = (count) => (count === 1 ? "1 option" : `${count} options`);
+
+/** A near miss in words, such as " With up to $5, “collage” would give 1 option, like …". */
+function missHint(choices, suggestion) {
+  if (!suggestion) return "";
+  const route = suggestion.topOption.stops.map((stop) => stop.title).join(" → ");
+  return ` With ${changeText(suggestion.change)}, ${choices.activityRequest ? `“${choices.activityRequest}” would give` : "you’d have"} ${optionCount(suggestion.optionCount)}, like ${route}.`;
+}
 
 // ---- Consent ------------------------------------------------------------------------------
 
@@ -151,7 +164,7 @@ async function fetchPeer(peer) {
   try {
     response = await fetch(url, { credentials: "omit", cache: "no-store", signal: controller.signal });
   } catch (error) {
-    throw new Error(`${peer.name} did not respond${error.name === "AbortError" ? " within 10 seconds" : ". Check that its site is running and allows public agent files"}.`);
+    throw Object.assign(new Error(`${peer.name} did not respond${error.name === "AbortError" ? " within 10 seconds" : ". Check that its site is running and allows public agent files"}.`), { unreachable: true });
   } finally {
     clearTimeout(timeout);
   }
@@ -240,7 +253,9 @@ async function runBuild() {
           return response;
         } catch (error) {
           setAgentStep(peer.id, "error", `${peer.name}: could not be reached`);
-          throw error;
+          // The technical reason is for the site's developers; the visitor gets a plain one.
+          console.warn(`Sidequest: ${error.message}`);
+          throw new Error(error.unreachable ? `${peer.name} isn’t answering right now. Try again in a minute.` : `${peer.name}’s activity list isn’t available right now. Try again later.`);
         }
       }));
       approvedLists = lists;
@@ -248,24 +263,49 @@ async function runBuild() {
     }
 
     setAgentStep("match", "working", "Matching your choices…");
-    const plans = findPlans(lists, choices);
+    let plans = findPlans(lists, choices);
+    let shown = choices;
+    let suggestions = [];
+    if (!plans.length) {
+      // No dead end: say what a little more time or budget would give and, when nothing
+      // matched the activity words, show the best options for the vibe instead.
+      suggestions = nearMisses(lists, choices).map(({ change, plans: missed }) => ({ change, optionCount: missed.length, topOption: planSummary(missed[0]) }));
+      if (choices.activityRequest) {
+        shown = { ...choices, activityRequest: "" };
+        plans = findPlans(lists, shown);
+      }
+    }
+    const hint = missHint(choices, suggestions[0]);
+    const limits = `within ${choices.timeMinutes} minutes, ${budgetText(choices.budget)}`;
     if (!plans.length) {
       setAgentStep("match", "error", "Nothing fits those limits");
-      throw new Error(choices.activityRequest
-        ? `No listing matched “${choices.activityRequest}” within ${choices.timeMinutes} minutes, ${budgetText(choices.budget)}. Try other words, more time or a bigger budget.`
-        : "No activities fit those choices. Try more time, a bigger budget or another vibe.");
+      throw Object.assign(new Error(choices.activityRequest
+        ? `No listing matched “${choices.activityRequest}” ${limits}.${hint || " Try other words, more time or a bigger budget."}`
+        : `No activities fit those choices.${hint || " Try more time, a bigger budget or another vibe."}`), { suggestions });
     }
-    setAgentStep("match", "done", `${plans.length} option${plans.length === 1 ? "" : "s"} fit your limits`);
-    lastPlan = { ...plans[0], choices, options: plans };
-    renderPlans(plans, choices);
-    status.dataset.kind = "success";
-    status.textContent = "Done. Pick an option below to start your quest.";
-    return { ok: true, choices, options: plans.map(planSummary), reusedLists: reused, note: "Demo listings, not scheduled events. The visitor starts a quest with “Choose this quest” on the page." };
+    const requestMatched = shown === choices;
+    setAgentStep("match", "done", requestMatched ? `${plans.length} option${plans.length === 1 ? "" : "s"} fit your limits` : `No match for “${choices.activityRequest}”: ${optionCount(plans.length)} for your vibe`);
+    lastPlan = { ...plans[0], choices: shown, options: plans };
+    renderPlans(plans, shown);
+    status.dataset.kind = requestMatched ? "success" : "";
+    status.textContent = requestMatched
+      ? "Done. Pick an option below to start your quest."
+      : `Nothing matched “${choices.activityRequest}” ${limits}, so here are other ${MOODS[choices.mood]?.adjective || ""} options.${hint} Pick one below to start your quest.`;
+    const note = "Demo listings, not scheduled events. The visitor starts a quest with “Choose this quest” on the page, or you can with website_start_quest once they pick one.";
+    return {
+      ok: true,
+      choices,
+      options: plans.map(planSummary),
+      reusedLists: reused,
+      ...(requestMatched ? {} : { requestMatched: false }),
+      ...(suggestions.length ? { suggestions } : {}),
+      note: requestMatched ? note : `Nothing matched “${choices.activityRequest}”, so these options match the visitor's vibe instead. ${note}`,
+    };
   } catch (error) {
     status.dataset.kind = "error";
     status.textContent = error.message || "The activity lists could not be read. Please try again.";
     lastPlan = null;
-    return { ok: false, reason: status.textContent };
+    return { ok: false, reason: status.textContent, ...(error.suggestions?.length ? { suggestions: error.suggestions } : {}) };
   } finally {
     if (button) button.disabled = false;
   }
@@ -291,6 +331,7 @@ function groupLink(peer, text) {
 function renderPlans(plans, choices) {
   const root = $("#quest-result");
   root.replaceChildren();
+  activeQuest = null;
   root.hidden = false;
   const heading = el("div", "quest-result-head");
   const copy = el("div");
@@ -331,6 +372,7 @@ function startQuest(plan, choices) {
   const root = $("#quest-result");
   root.querySelector(".active-quest")?.remove();
   const checked = new Set();
+  const checkboxes = [];
   const quest = el("section", "active-quest");
   quest.setAttribute("aria-label", "Active Sidequest");
   const head = el("div", "active-quest-head");
@@ -355,6 +397,7 @@ function startQuest(plan, choices) {
     const label = el("label", "quest-stop-check");
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
+    checkboxes.push(checkbox);
     const copy = el("span");
     copy.append(
       el("b", "", `${index + 1}. ${item.title}`),
@@ -367,7 +410,7 @@ function startQuest(plan, choices) {
     route.append(row);
     checkbox.addEventListener("change", () => {
       if (checkbox.checked) checked.add(index); else checked.delete(index);
-      finish.disabled = checked.size !== plan.stops.length;
+      finish.disabled = state.finished || checked.size !== plan.stops.length;
     });
   });
   quest.append(route);
@@ -399,8 +442,12 @@ function startQuest(plan, choices) {
     recap.textContent = `Quest complete! ${earned ? `You earned the ${earned} badge. ` : ""}${routeText(plan)} · ${plan.minutes} min · ${formatCost(plan.cost)}.`;
     finish.disabled = true;
     finish.textContent = "Completed ✓";
+    state.finished = true;
+    state.badge = earned;
   });
   quest.append(finish, recap);
+  const state = { plan, checked, checkboxes, wildcard: () => cards[wildcardIndex], finished: false, badge: null };
+  activeQuest = state;
   root.append(quest);
   quest.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -452,7 +499,9 @@ async function handleQuickChat(message) {
     return;
   }
   if (!["plan", "need-activity", "need-vibe"].includes(parsed.kind)) {
-    addChatMessage(parsed.reply);
+    const bubble = addChatMessage(parsed.reply);
+    // Quick chat is not an AI: what it cannot follow can go to the AI agent, which can reply.
+    if (parsed.kind === "unknown") bubble.append(handoffButton(message));
     return;
   }
   setChoices(parsed.patch);
@@ -471,7 +520,9 @@ async function handleQuickChat(message) {
   const result = await build();
   pending.classList.remove("pending-message");
   if (result.ok) {
-    addChatMessage(describeOptions(result.options, choices));
+    const reply = describeOptions(result.options, choices);
+    const unmatched = `Nothing matched “${choices.activityRequest}”, so here are other ${MOODS[choices.mood]?.adjective || ""} options.${missHint(choices, result.suggestions?.[0])}`;
+    addChatMessage(result.requestMatched === false ? [unmatched, ...[reply].flat()] : reply);
   } else if (result.declined) {
     addChatMessage("No problem. I didn’t contact either group. Message me again whenever you’re ready.");
   } else {
@@ -494,21 +545,108 @@ async function setMode(mode) {
   if (ai && !agentStart) {
     agentStart = import("./site.js").then(({ AssistantMount }) => AssistantMount.start());
   }
-  if (ai) await agentStart;
+  if (!ai) return;
+  await agentStart;
+  // A message handed over from quick chat waits in the agent's box. It stays saved until
+  // the agent is ready, so it survives the reload that saving an AI provider does.
+  const handed = storage.get("sessionStorage", HANDOFF_KEY);
+  const input = $("#ns-input");
+  if (handed && input) {
+    input.value = handed;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    if ($("#assistant-status")?.dataset.state === "ready") storage.set("sessionStorage", HANDOFF_KEY, null);
+  }
+}
+
+/**
+ * A button that takes a message quick chat cannot follow to the AI agent: sent at once
+ * when the agent is ready, otherwise waiting in its box while the visitor connects one.
+ */
+function handoffButton(message) {
+  const button = el("button", "btn btn-ghost chat-handoff", "Ask the AI agent →");
+  button.type = "button";
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    storage.set("sessionStorage", HANDOFF_KEY, message);
+    await setMode("ai");
+    if ($("#assistant-status")?.dataset.state === "ready" && $("#ns-input")?.value === message) $("#ns-send")?.click();
+  });
+  return button;
 }
 
 // ---- Wiring -------------------------------------------------------------------------------
+
+/** The quest on the page as the agent sees it, or null. */
+function questSummary() {
+  if (!activeQuest) return null;
+  const { plan, checked, finished, badge } = activeQuest;
+  return {
+    route: routeText(plan),
+    minutes: plan.minutes,
+    cost: plan.cost,
+    stops: plan.stops.map(({ peer, item }, index) => ({ stop: index + 1, title: item.title, group: peer.name, minutes: item.duration, cost: item.cost, setting: item.setting || "", done: checked.has(index) })),
+    wildcardChallenge: activeQuest.wildcard(),
+    allStopsDone: checked.size === plan.stops.length,
+    finished,
+    badgeEarned: badge,
+  };
+}
+
+/**
+ * Start the quest for one of the options on the page, as its "Choose this quest" does.
+ *
+ * :param option: The option's number on the page, 1 for the top one.
+ * :return: {ok: true, quest} or {ok: false, reason}.
+ */
+function startOption({ option } = {}) {
+  if (!lastPlan) return { ok: false, reason: "There are no options on the page yet. Build a plan first." };
+  const plan = lastPlan.options[Number(option) - 1];
+  if (!plan) return { ok: false, reason: `There ${lastPlan.options.length === 1 ? "is 1 option" : `are ${lastPlan.options.length} options`} on the page.` };
+  startQuest(plan, lastPlan.choices);
+  return { ok: true, quest: questSummary() };
+}
+
+/**
+ * Tick or untick one stop of the quest on the page, as its checkbox does. Finishing the
+ * quest, and any badge, stays with the visitor's "Finish quest".
+ *
+ * :param stop: The stop's number in the quest.
+ * :param done: false to untick.
+ * :return: {ok: true, quest} or {ok: false, reason}.
+ */
+function markStop({ stop, done = true } = {}) {
+  if (!activeQuest) return { ok: false, reason: "No quest has started. The visitor starts one with “Choose this quest”." };
+  if (activeQuest.finished) return { ok: false, reason: "This quest is already finished." };
+  const box = activeQuest.checkboxes[Number(stop) - 1];
+  if (!box) return { ok: false, reason: `This quest has ${activeQuest.checkboxes.length === 1 ? "1 stop" : `${activeQuest.checkboxes.length} stops`}.` };
+  if (box.checked !== Boolean(done)) {
+    box.checked = Boolean(done);
+    box.dispatchEvent(new Event("change"));
+  }
+  return { ok: true, quest: questSummary() };
+}
 
 export const Sidequest = {
   currentChoices,
   setChoices,
   build,
+  startOption,
+  markStop,
   status: () => ({
     choices: currentChoices(),
     sources: PEERS.map((peer) => ({ name: peer.name, url: `${peer.base}/`, network: peer.network })),
-    lastPlan: lastPlan ? { minutes: lastPlan.minutes, cost: lastPlan.cost, route: routeText(lastPlan), optionCount: lastPlan.options.length } : null,
+    lastPlan: lastPlan ? {
+      minutes: lastPlan.minutes,
+      cost: lastPlan.cost,
+      route: routeText(lastPlan),
+      optionCount: lastPlan.options.length,
+      options: lastPlan.options.map((plan, index) => ({ option: index + 1, label: plan.label, route: routeText(plan), minutes: plan.minutes, cost: plan.cost })),
+    } : null,
+    quest: questSummary(),
     readsAllowedForThisTab: consentRemembered(),
     listsAlreadyReadThisVisit: Boolean(approvedLists),
+    // The visitor's local time, 24-hour, so "until 2:30" can become minutes.
+    localTime: new Date().toTimeString().slice(0, 5),
   }),
 };
 

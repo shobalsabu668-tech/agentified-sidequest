@@ -75,7 +75,9 @@
     "agentTools": [
       "get_sidequest_status",
       "set_sidequest_choices",
-      "build_sidequest"
+      "build_sidequest",
+      "start_quest",
+      "mark_stop_done"
     ]
   }
 }
