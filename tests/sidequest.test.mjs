@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseMessage, searchTerms, hasTerm, findPlans, fitTime, fitBudget, relevanceScore, TIME_OPTIONS, BUDGET_OPTIONS } from "../sidequest/planner.js";
+import { parseMessage, searchTerms, hasTerm, findPlans, fitTime, fitBudget, relevanceScore, TIME_OPTIONS, BUDGET_OPTIONS, VIBE_QUESTION } from "../sidequest/planner.js";
 import { ACTIVITIES as MAKER } from "../publishers/maker-studio/activities.js";
 import { ACTIVITIES as GAMES } from "../publishers/campus-games/activities.js";
 
@@ -80,6 +80,40 @@ test("time or budget alone asks for an activity, then plans once one is known", 
   assert.equal(first.kind, "need-activity");
   assert.deepEqual(first.patch, { timeMinutes: 30, budget: 5 });
   assert.equal(parseMessage("actually 60 minutes", { hasActivity: true }).kind, "plan");
+});
+
+test("a vague request asks for a vibe once, instead of assuming one", () => {
+  // The conversation a visitor had, which used to plan "meeting people" without asking.
+  const vague = parseMessage("i want to do something");
+  assert.equal(vague.kind, "need-vibe");
+  assert.equal(vague.reply, VIBE_QUESTION);
+  assert.deepEqual(vague.patch, {});
+  // Asked once already: plan with the planner's vibe and say so, rather than ask again.
+  const after = parseMessage("make me a sidequest for 5$", { askedVibe: true });
+  assert.equal(after.kind, "plan");
+  assert.equal(after.assumedVibe, true);
+  assert.deepEqual(after.patch, { budget: 5 });
+  // A visitor who wants a surprise, or already said what to do, is not asked.
+  assert.equal(parseMessage("surprise me").kind, "plan");
+  assert.equal(parseMessage("I'm bored").kind, "plan");
+  assert.equal(parseMessage("suggest something", { hasActivity: true }).kind, "plan");
+  assert.equal(parseMessage("suggest something", { hasActivity: true }).assumedVibe, undefined);
+});
+
+test("\"make me a plan\" is not the make-something vibe, but \"make a zine\" still is", () => {
+  assert.equal(parseMessage("make me a sidequest", { askedVibe: true }).patch.mood, undefined);
+  assert.equal(parseMessage("can you make a plan for me", { askedVibe: true }).patch.mood, undefined);
+  assert.equal(parseMessage("make me a zine").patch.activityRequest, "zine");
+  assert.equal(parseMessage("make a zine").patch.mood, "make");
+  assert.equal(parseMessage("I want to make something").patch.mood, "make");
+});
+
+test("a budget can be written with the dollar sign after the number", () => {
+  assert.equal(parseMessage("cards for 5$").patch.budget, 5);
+  assert.equal(parseMessage("cards for 5 $").patch.budget, 5);
+  assert.equal(parseMessage("cards for $5").patch.budget, 5);
+  assert.equal(parseMessage("cards for 7 dollars").patch.budget, 5);
+  assert.match(parseMessage("cards for 7 dollars").notes.join(" "), /Budgets go free, \$5 or \$10, so I’ll keep it within \$5 to stay under your \$7/);
 });
 
 test("terms match whole words only, with plurals", () => {

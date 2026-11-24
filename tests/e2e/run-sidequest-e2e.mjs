@@ -13,7 +13,9 @@
 //       "Nothing personal"; Not now contacts no one.
 //   S4  Allow: both groups' public files are read with GET only, no Authorization header
 //       and no cookie; every plan shown fits the time and budget.
-//   S5  "Don't ask again in this tab" skips the dialog; "Ask me each time" brings it back.
+//   S5  A second build on the same visit reuses the lists already approved: no dialog and
+//       no new group requests. "Ask me each time" forgets them and brings the dialog back;
+//       "Don't ask again in this tab" skips it after a reload, which reads the lists again.
 //   S6  A quest can be started and finished; the badge is saved.
 //   S7  AI agent: the runtime boots only on request; with the visitor's router and key,
 //       the hub's agent sets the planner, the page asks before reading, and the agent
@@ -25,6 +27,9 @@
 //   S9  Every model request went to the visitor's router with the key and model; the
 //       partner agent was offered only its own site's tools.
 //   S10 No CSP violations and no page errors along the whole path.
+//   S11 Quick chat, the conversation a visitor reported, in a fresh tab: a vague request
+//       gets a vibe question and no dialog; "5$" sets the budget; the answer lists every
+//       option with its price; repeats say so; one dialog for the whole conversation.
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -174,24 +179,45 @@ async function main() {
       `plans: ${plans.map((plan) => `${plan.total}/${plan.time}: ${plan.stops.join(" + ")}`).join(" | ")}; within 60 min and $5: ${fits}; repeated stops: ${allStops.length - new Set(allStops).size}; both bridges loaded: ${bridges}; group requests that were not a plain GET or carried a key or cookie: ${unsafe.length}`);
     await shot(client, session, path.join(shots, "sidequest-01-plans.png"), "#planner");
 
-    // S5: remember for this tab, then forget.
-    await client.evaluate(session, `document.querySelector("#build-quest").click(), "clicked"`);
-    await waitFor(client, session, `document.querySelector("#contact-dialog").open`, "the consent dialog");
-    await client.evaluate(session, `document.querySelector("#remember-consent").click(), "checked"`);
-    await answerDialog("allow");
-    await planDone();
+    // S5: reuse on this visit; forget; remember for this tab across a reload; forget again.
+    const requestsBeforeReuse = groupRequests();
     await client.evaluate(session, `document.querySelector("#planner-status").dataset.kind = "", document.querySelector("#build-quest").click(), "clicked"`);
     await sleep(300);
-    const askedAgain = await dialogOpen();
-    await planDone();
+    const askedOnReuse = await dialogOpen();
+    const reuseOutcome = await planDone();
+    await sleep(300);
+    const reusedWithoutContact = groupRequests() === requestsBeforeReuse;
     const forgetShown = await client.evaluate(session, `!document.querySelector("#forget-consent").hidden`);
     await client.evaluate(session, `document.querySelector("#forget-consent").click(), "clicked"`);
     await client.evaluate(session, `document.querySelector("#build-quest").click(), "clicked"`);
     await sleep(300);
     const askedAfterForget = await dialogOpen();
-    if (askedAfterForget) await answerDialog("cancel");
+    if (askedAfterForget) {
+      await client.evaluate(session, `document.querySelector("#remember-consent").click(), "checked"`);
+      await answerDialog("allow");
+    }
+    await planDone();
+    // A reload forgets the lists read on that visit, but not "Don't ask again in this tab".
+    const beforeReload = await client.evaluate(session, `({ csp: window.__csp, errors: window.__errors })`);
+    await client.send("Page.reload", {}, session);
+    await sleep(500);
+    await waitFor(client, session, `!!window.Sidequest && !!document.querySelector("#chat-form")`, "the hub page after reload");
+    const requestsBeforeRead = groupRequests();
+    await client.evaluate(session, `document.querySelector("#build-quest").click(), "clicked"`);
+    await sleep(300);
+    const askedAfterReload = await dialogOpen();
+    await planDone();
+    await sleep(300);
+    const readAfterReload = groupRequests() > requestsBeforeRead;
+    // Forget again and decline, so the next check starts with nothing allowed or read.
+    await client.evaluate(session, `document.querySelector("#forget-consent").click(), "clicked"`);
+    await client.evaluate(session, `document.querySelector("#build-quest").click(), "clicked"`);
+    await sleep(300);
+    const askedAtEnd = await dialogOpen();
+    if (askedAtEnd) await answerDialog("cancel");
     await sleep(200);
-    check("S5", !askedAgain && forgetShown && askedAfterForget, `asked again after "don't ask": ${askedAgain}; "Ask me each time" shown: ${forgetShown}; asked after it: ${askedAfterForget}`);
+    check("S5", !askedOnReuse && reuseOutcome === "success" && reusedWithoutContact && forgetShown && askedAfterForget && !askedAfterReload && readAfterReload && askedAtEnd,
+      `second build asked: ${askedOnReuse}, outcome ${reuseOutcome}, contacted the groups: ${!reusedWithoutContact}; "Ask me each time" shown: ${forgetShown}; asked after it: ${askedAfterForget}; after "don't ask" and a reload: asked ${askedAfterReload}, read again ${readAfterReload}; asked after forgetting again: ${askedAtEnd}`);
 
     // S6: start and finish a quest. (The cancelled build above cleared the plans, so build once more.)
     await client.evaluate(session, `document.querySelector("#build-quest").click(), "clicked"`);
@@ -261,10 +287,50 @@ async function main() {
       && makerTools.includes("website_get_activities") && !makerTools.some((tool) => tool.includes("sidequest")),
       `model requests: ${chats.length} (${[...new Set(chats.map((record) => record.role))].join(", ")}); without the key: ${badKey}; other model: ${badModel}; hub agent tools: ${hubTools.join(", ")}; Makers Studio agent tools: ${makerTools.join(", ")}`);
 
-    // S10: no CSP violations, no page errors.
-    const csp = await client.evaluate(session, `window.__csp`);
-    const errors = await client.evaluate(session, `window.__errors`);
+    // S10: no CSP violations, no page errors (including those recorded before S5's reload).
+    const csp = [...beforeReload.csp, ...await client.evaluate(session, `window.__csp`)];
+    const errors = [...beforeReload.errors, ...await client.evaluate(session, `window.__errors`)];
     check("S10", csp.length === 0 && errors.length === 0, `CSP violations: ${csp.length ? csp.join(" || ") : "none"}; page errors: ${errors.length ? errors.join(" || ") : "none"}`);
+
+    // S11: the quick-chat conversation a visitor reported, in a fresh tab (fresh session storage).
+    const freshTab = await client.send("Target.createTarget", { url: "about:blank" });
+    const { sessionId: chat } = await client.send("Target.attachToTarget", { targetId: freshTab.targetId, flatten: true });
+    await client.send("Page.enable", {}, chat);
+    await client.send("Runtime.enable", {}, chat);
+    await client.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__csp = []; window.__errors = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI)); addEventListener("error", (e) => window.__errors.push(String(e.message))); addEventListener("unhandledrejection", (e) => window.__errors.push(String(e.reason?.message || e.reason)));` }, chat);
+    await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, chat);
+    await client.send("Page.navigate", { url: HUB }, chat);
+    await waitFor(client, chat, `!!window.Sidequest && !!document.querySelector("#chat-form")`, "a fresh hub tab");
+    let chatDialogs = 0;
+    // Send a message, allow the dialog if it opens, and return the bot's new bubbles.
+    const talk = async (text) => {
+      const count = await client.evaluate(chat, `document.querySelectorAll("#chat-messages .chat-message").length`);
+      await client.evaluate(chat, `{ const i = document.querySelector("#chat-input"); i.value = ${JSON.stringify(text)}; document.querySelector("#chat-form").requestSubmit(); "sent"; }`);
+      const deadline = Date.now() + 20000;
+      while (Date.now() < deadline) {
+        if (await client.evaluate(chat, `document.querySelector("#contact-dialog").open`)) {
+          chatDialogs += 1;
+          await client.evaluate(chat, `document.querySelector('#contact-dialog button[value="allow"]').click(), "allowed"`);
+        }
+        const reply = await client.evaluate(chat, `(() => { const all = [...document.querySelectorAll("#chat-messages .chat-message")]; return all.length > ${count} + 1 && !all.some((m) => m.classList.contains("pending-message")) ? all.slice(${count} + 1).map((m) => m.innerText).join("\\n") : null; })()`);
+        if (reply) return reply;
+        await sleep(150);
+      }
+      throw new Error(`No reply to "${text}"`);
+    };
+    const vague = await talk("i want to do something");
+    const dialogsAfterVague = chatDialogs;
+    const fiveSign = await talk("make me a sidequest for 5$");
+    const fiveWords = await talk("i said for 5 dollars");
+    const seven = await talk("how about for 7 dollars");
+    const chatChoices = JSON.parse(await client.evaluate(chat, `JSON.stringify(Sidequest.currentChoices())`));
+    const chatProblems = await client.evaluate(chat, `[...window.__csp, ...window.__errors]`);
+    check("S11", dialogsAfterVague === 0 && /What kind of thing/.test(vague) && chatChoices.budget === 5 && chatChoices.mood === "meet"
+      && /^Free: /m.test(fiveSign) && /^\$\d+: /m.test(fiveSign) && /picked this one/.test(fiveSign)
+      && /Same 3 options as before/.test(fiveWords) && /Budgets go free, \$5 or \$10/.test(seven) && /Same 3 options as before/.test(seven)
+      && chatDialogs === 1 && chatProblems.length === 0,
+      `vague request: dialog ${dialogsAfterVague > 0}, reply "${vague.slice(0, 40)}…"; planner after "5$": ${JSON.stringify(chatChoices)}; first answer lists a paid option: ${/^\$\d+: /m.test(fiveSign)}; repeats say so: ${/Same 3 options/.test(fiveWords)}/${/Same 3 options/.test(seven)}; $7 explained: ${/Budgets go free/.test(seven)}; dialogs in the whole conversation: ${chatDialogs}; CSP violations or page errors: ${chatProblems.length}`);
+    await shot(client, chat, path.join(shots, "sidequest-03-quick-chat.png"), ".side-agent");
   } catch (error) {
     check("RUN", false, error.stack || String(error));
   } finally {

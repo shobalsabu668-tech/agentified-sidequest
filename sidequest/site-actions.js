@@ -30,7 +30,7 @@ export function registerActions(actions) {
   });
   actions.register({
     name: "build_sidequest",
-    description: "Build up to three plans from the planner's current choices. The page first shows the visitor both groups' names and origins and asks to read their public activity lists; nothing about the visitor is sent to them. Returns ok false with a reason if the visitor declined or nothing fits. Never claim a plan was made unless ok is true.",
+    description: "Build up to three plans from the planner's current choices. The page first shows the visitor both groups' names and origins and asks to read their public activity lists; nothing about the visitor is sent to them. Once the visitor has approved on this visit, later builds reuse the lists already read without asking or contacting anyone again (reusedLists true). Returns ok false with a reason if the visitor declined or nothing fits. Never claim a plan was made unless ok is true.",
     effect: "read",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     execute: () => Sidequest.build(),

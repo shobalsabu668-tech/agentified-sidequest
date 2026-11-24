@@ -21,6 +21,13 @@ const $ = (selector) => document.querySelector(selector);
 let lastPlan = null;
 let building = null;
 let hasChatActivity = false;
+// The quick chat asked for a vibe already, so it plans with the current one next time.
+let askedVibe = false;
+// The options the quick chat last described, to say so when a message changes nothing.
+let lastOptionsSignature = null;
+// The groups' public lists, read after the visitor approved, kept for this visit so later
+// plans reuse them without asking again or contacting any site.
+let approvedLists = null;
 
 const storage = {
   get(area, key) { try { return window[area].getItem(key); } catch { return null; } },
@@ -93,7 +100,7 @@ const consentRemembered = () => storage.get("sessionStorage", CONSENT_KEY) === "
 
 function renderConsentMemory() {
   const forget = $("#forget-consent");
-  if (forget) forget.hidden = !consentRemembered();
+  if (forget) forget.hidden = !(consentRemembered() || approvedLists);
 }
 
 /**
@@ -203,29 +210,42 @@ async function runBuild() {
   status.dataset.kind = "";
   status.textContent = "";
   try {
-    const remembered = consentRemembered();
-    if (!(await askConsent())) {
-      status.textContent = "No activity sites were contacted.";
-      lastPlan = null;
-      return { ok: false, declined: true, reason: "The visitor declined to let Sidequest read the activity lists. Nothing was contacted." };
-    }
-    $("#agent-steps")?.removeAttribute("hidden");
-    setAgentStep("maker", "waiting", "Makers Studio");
-    setAgentStep("games", "waiting", "Campus Games");
-    setAgentStep("match", "waiting", "Match your choices");
-    status.dataset.kind = "loading";
-    status.textContent = remembered ? "Reading both public lists (you allowed this for this tab)." : "Reading both public lists. Your choices stay on this page.";
-    const lists = await Promise.all(PEERS.map(async (peer) => {
-      setAgentStep(peer.id, "working", `Reading ${peer.name}’s public list…`);
-      try {
-        const response = await fetchPeer(peer);
-        setAgentStep(peer.id, "done", `${peer.name}: ${response.activities.length} listings read`);
-        return response;
-      } catch (error) {
-        setAgentStep(peer.id, "error", `${peer.name}: could not be reached`);
-        throw error;
+    let lists = approvedLists;
+    const reused = Boolean(lists);
+    if (reused) {
+      // Already read with the visitor's approval on this visit: no question, no new contact.
+      $("#agent-steps")?.removeAttribute("hidden");
+      for (const { peer, activities } of lists) setAgentStep(peer.id, "done", `${peer.name}: ${activities.length} listings (read earlier)`);
+      setAgentStep("match", "waiting", "Match your choices");
+      status.dataset.kind = "loading";
+      status.textContent = "Using the lists you approved earlier on this visit. No site was contacted again.";
+    } else {
+      const remembered = consentRemembered();
+      if (!(await askConsent())) {
+        status.textContent = "No activity sites were contacted.";
+        lastPlan = null;
+        return { ok: false, declined: true, reason: "The visitor declined to let Sidequest read the activity lists. Nothing was contacted." };
       }
-    }));
+      $("#agent-steps")?.removeAttribute("hidden");
+      setAgentStep("maker", "waiting", "Makers Studio");
+      setAgentStep("games", "waiting", "Campus Games");
+      setAgentStep("match", "waiting", "Match your choices");
+      status.dataset.kind = "loading";
+      status.textContent = remembered ? "Reading both public lists (you allowed this for this tab)." : "Reading both public lists. Your choices stay on this page.";
+      lists = await Promise.all(PEERS.map(async (peer) => {
+        setAgentStep(peer.id, "working", `Reading ${peer.name}’s public list…`);
+        try {
+          const response = await fetchPeer(peer);
+          setAgentStep(peer.id, "done", `${peer.name}: ${response.activities.length} listings read`);
+          return response;
+        } catch (error) {
+          setAgentStep(peer.id, "error", `${peer.name}: could not be reached`);
+          throw error;
+        }
+      }));
+      approvedLists = lists;
+      renderConsentMemory();
+    }
 
     setAgentStep("match", "working", "Matching your choices…");
     const plans = findPlans(lists, choices);
@@ -240,7 +260,7 @@ async function runBuild() {
     renderPlans(plans, choices);
     status.dataset.kind = "success";
     status.textContent = "Done. Pick an option below to start your quest.";
-    return { ok: true, choices, options: plans.map(planSummary), note: "Demo listings, not scheduled events. The visitor starts a quest with “Choose this quest” on the page." };
+    return { ok: true, choices, options: plans.map(planSummary), reusedLists: reused, note: "Demo listings, not scheduled events. The visitor starts a quest with “Choose this quest” on the page." };
   } catch (error) {
     status.dataset.kind = "error";
     status.textContent = error.message || "The activity lists could not be read. Please try again.";
@@ -387,40 +407,71 @@ function startQuest(plan, choices) {
 
 // ---- Quick chat (no key) ------------------------------------------------------------------
 
+/** Add a chat bubble. A list of strings becomes one bubble with a line per string. */
 function addChatMessage(message, sender = "assistant", pending = false) {
-  const line = el("p", `chat-message ${sender}-message${pending ? " pending-message" : ""}`, message);
+  const line = el("p", `chat-message ${sender}-message${pending ? " pending-message" : ""}`);
+  (Array.isArray(message) ? message : [message]).forEach((text, index) => {
+    if (index) line.append(document.createElement("br"));
+    line.append(text);
+  });
   $("#chat-messages").append(line);
   line.scrollIntoView({ block: "nearest" });
   return line;
 }
 
+/**
+ * The quick chat's answer to a built plan: every option with its price, so a stated budget
+ * visibly counts, or a short "same as before" when a message changed nothing.
+ */
+function describeOptions(options, choices) {
+  const signature = options.map((option) => option.stops.map((stop) => stop.title).join("+")).join("|");
+  const same = signature === lastOptionsSignature;
+  lastOptionsSignature = signature;
+  const limits = `${choices.timeMinutes} min, ${budgetText(choices.budget)}`;
+  const prices = [...new Set(options.map((option) => formatCost(option.cost).toLowerCase()))].join(", ").replace(/, ([^,]*)$/, " and $1");
+  const maxBudget = BUDGET_OPTIONS[BUDGET_OPTIONS.length - 1];
+  const maxTime = TIME_OPTIONS[TIME_OPTIONS.length - 1];
+  const more = choices.budget < maxBudget ? ` Say “up to $${maxBudget}” to see more.` : choices.timeMinutes < maxTime ? ` Say “${maxTime} minutes” to see more.` : "";
+  if (same) return `Same ${options.length === 1 ? "option" : `${options.length} options`} as before for ${limits} (${prices}); they’re still below.${more}`;
+  const lines = [`${options.length === 1 ? "1 option fits" : `${options.length} options fit`} ${limits}:`];
+  for (const option of options) {
+    lines.push(`${formatCost(option.cost)}: ${option.stops.map((stop) => `${stop.title} (${stop.source})`).join(" → ")}, ${option.minutes} min`);
+  }
+  if (choices.budget > 0 && options.every((option) => option.cost === 0)) lines.push(`Everything that fits is free, so you won’t need your $${choices.budget}.`);
+  lines.push(`Tap “Choose this quest” on the one you like.${options.length < 3 ? more || " More time or budget would give you more options." : ""}`);
+  return lines;
+}
+
 async function handleQuickChat(message) {
-  const parsed = parseMessage(message, { hasActivity: hasChatActivity });
+  const parsed = parseMessage(message, { hasActivity: hasChatActivity, askedVibe });
   if (parsed.kind === "reset") {
     resetChoices();
+    askedVibe = false;
+    lastOptionsSignature = null;
     addChatMessage(parsed.reply);
     return;
   }
-  if (parsed.kind !== "plan" && parsed.kind !== "need-activity") {
+  if (!["plan", "need-activity", "need-vibe"].includes(parsed.kind)) {
     addChatMessage(parsed.reply);
     return;
   }
   setChoices(parsed.patch);
   if (parsed.kind === "plan") hasChatActivity = true;
   const notes = parsed.notes?.length ? ` ${parsed.notes.join(" ")}` : "";
-  if (parsed.kind === "need-activity") {
+  if (parsed.kind === "need-activity" || parsed.kind === "need-vibe") {
+    if (parsed.kind === "need-vibe") askedVibe = true;
     addChatMessage(`${parsed.reply}${notes}`);
     return;
   }
   const choices = currentChoices();
-  const pending = addChatMessage(`Looking for ${requestLabel(choices)} · ${choices.timeMinutes} min · ${budgetText(choices.budget)}.${notes} ${consentRemembered() ? "Reading both groups’ public lists…" : "I’ll read both groups’ public lists after you approve."}`, "assistant", true);
+  const others = Object.keys(MOODS).filter((mood) => mood !== choices.mood).map((mood) => `“${mood}”`).join(" or ");
+  const assumed = parsed.assumedVibe && !choices.activityRequest ? ` You didn’t name a vibe, so I picked this one; say ${others} to switch.` : "";
+  const reading = approvedLists ? "Using the lists I already read, so I won’t contact anyone again." : consentRemembered() ? "Reading both groups’ public lists…" : "I’ll read both groups’ public lists after you approve.";
+  const pending = addChatMessage(`Looking for ${requestLabel(choices)} · ${choices.timeMinutes} min · ${budgetText(choices.budget)}.${notes}${assumed} ${reading}`, "assistant", true);
   const result = await build();
   pending.classList.remove("pending-message");
   if (result.ok) {
-    const top = result.options[0];
-    const more = result.options.length - 1;
-    const widen = result.options.length < 3 ? " More time or budget would give you more options." : "";
-    addChatMessage(`Top pick: ${top.stops.map((stop) => `${stop.title} (${stop.source})`).join(" → ")}, ${top.minutes} min, ${formatCost(top.cost).toLowerCase()}.${more ? ` ${more} more option${more === 1 ? "" : "s"} below.` : ""} Tap “Choose this quest” to start.${widen}`);
+    addChatMessage(describeOptions(result.options, choices));
   } else if (result.declined) {
     addChatMessage("No problem. I didn’t contact either group. Message me again whenever you’re ready.");
   } else {
@@ -457,6 +508,7 @@ export const Sidequest = {
     sources: PEERS.map((peer) => ({ name: peer.name, url: `${peer.base}/`, network: peer.network })),
     lastPlan: lastPlan ? { minutes: lastPlan.minutes, cost: lastPlan.cost, route: routeText(lastPlan), optionCount: lastPlan.options.length } : null,
     readsAllowedForThisTab: consentRemembered(),
+    listsAlreadyReadThisVisit: Boolean(approvedLists),
   }),
 };
 
@@ -466,6 +518,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
   renderConsentMemory();
   $("#forget-consent")?.addEventListener("click", () => {
     storage.set("sessionStorage", CONSENT_KEY, null);
+    approvedLists = null;
     renderConsentMemory();
     $("#planner-status").dataset.kind = "";
     $("#planner-status").textContent = "Sidequest will ask again before reading the activity lists.";

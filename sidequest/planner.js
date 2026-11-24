@@ -53,6 +53,12 @@ const THANKS = /^(thanks|thank you|thx|ty|cheers|great|cool|nice|awesome|perfect
 const HELP = /\b(help|what can you do|how does this work|how do you work|who are you)\b/;
 const BOOKING = /\b(book|booking|reserve|reservation|register|sign me up|sign up|pay|payment|buy|ticket|tickets)\b/;
 const RESET = /\b(start over|reset|clear (?:my )?(?:choices|filters|plan)|new plan|forget (?:that|it))\b/;
+// Asking to be surprised: plan with the planner's current vibe rather than asking for one.
+const SURPRISE = /\b(surprise me|anything|whatever|bored|dont care|you pick|you choose|up to you|random)\b/;
+// "Make me a plan" asks for a plan; it is not the "make something" vibe.
+const MAKE_A_PLAN = /\bmake (?:me|us|it|one|a (?:plan|sidequest|quest|break|trip))\b/g;
+
+export const VIBE_QUESTION = "Sure! What kind of thing: meet people, make something, or get moving? Or name an activity, like cards or a zine. Say “surprise me” and I’ll pick.";
 
 const NUMBER_WORDS = { ten: 10, fifteen: 15, twenty: 20, "twenty five": 25, thirty: 30, forty: 40, "forty five": 45, fifty: 50, sixty: 60, ninety: 90, one: 1, two: 2, three: 3, five: 5 };
 
@@ -104,6 +110,7 @@ function readBudget(text) {
   text = text.replace(/\bfree (time|hour|period|block|slot|moment|afternoon|morning|evening)\b/g, " ");
   if (/\b(free|no money|no cash|broke|no budget|nothing to spend|zero dollars|0 dollars|\$0|for nothing|without spending)\b/.test(text) || /\$0\b/.test(text)) return 0;
   const match = text.match(/\$ ?(\d{1,4})\b/)
+    || text.match(/\b(\d{1,4}) ?\$/)
     || text.match(/\b(\d{1,4}) ?(dollars?|bucks|usd)\b/)
     || text.match(/\b(?:up to|under|below|less than|max(?:imum)?|at most|budget(?: of| is)?|spend|spending)\s+(\d{1,4})\b/);
   return match ? Number(match[1]) : null;
@@ -141,10 +148,13 @@ export function activityWords(text) {
  * Read one key-free chat message.
  *
  * :param message: The visitor's text.
- * :param state: {hasActivity}: whether an earlier message already said what to do.
- * :return: {kind, patch, reply?}. kind is "reset", "greeting", "thanks", "help",
- *     "booking", "unknown", "need-activity" or "plan". patch holds the planner choices
- *     the message sets: mood, timeMinutes, budget, activityRequest. Only "plan" builds.
+ * :param state: {hasActivity, askedVibe}: whether an earlier message already said what to
+ *     do, and whether the chat already asked for a vibe.
+ * :return: {kind, patch, reply?, assumedVibe?}. kind is "reset", "greeting", "thanks",
+ *     "help", "booking", "unknown", "need-activity", "need-vibe" or "plan". patch holds
+ *     the planner choices the message sets: mood, timeMinutes, budget, activityRequest.
+ *     Only "plan" builds. assumedVibe is true when a plan uses the planner's current vibe
+ *     because the visitor named none.
  */
 export function parseMessage(message, state = {}) {
   const text = normalize(message);
@@ -155,7 +165,7 @@ export function parseMessage(message, state = {}) {
 
   const { minutes, rest } = readTime(text);
   const dollars = readBudget(rest);
-  const mood = readMood(rest);
+  const mood = readMood(rest.replace(MAKE_A_PLAN, " "));
   const words = activityWords(rest);
   const patch = {};
   if (minutes !== null && minutes > 0) patch.timeMinutes = fitTime(minutes);
@@ -166,8 +176,14 @@ export function parseMessage(message, state = {}) {
   if (BOOKING.test(text) && !words.length && !mood) {
     return { kind: "booking", patch: {}, reply: "I can’t book, register or pay for anything. These are demo listings, so check the group’s own page for current details. I can still plan a break for you." };
   }
-  const wantsPlan = words.length > 0 || Boolean(mood) || OPEN_REQUEST.test(rest);
-  if (wantsPlan) return { kind: "plan", patch, notes: notes(minutes, dollars, patch) };
+  if (words.length > 0 || mood) return { kind: "plan", patch, notes: notes(minutes, dollars, patch) };
+  if (OPEN_REQUEST.test(rest) || SURPRISE.test(rest)) {
+    // A request with no vibe or activity: ask once, unless the visitor wants a surprise or
+    // already said what to do earlier in the chat.
+    if (state.hasActivity) return { kind: "plan", patch, notes: notes(minutes, dollars, patch) };
+    if (SURPRISE.test(rest) || state.askedVibe) return { kind: "plan", patch, notes: notes(minutes, dollars, patch), assumedVibe: true };
+    return { kind: "need-vibe", patch, notes: notes(minutes, dollars, patch), reply: VIBE_QUESTION };
+  }
   if ("timeMinutes" in patch || "budget" in patch) {
     if (state.hasActivity) return { kind: "plan", patch, notes: notes(minutes, dollars, patch) };
     return { kind: "need-activity", patch, notes: notes(minutes, dollars, patch), reply: "Got it. What would you like to do: make something, play a game, or take a short walk?" };
@@ -183,7 +199,8 @@ function notes(minutes, dollars, patch) {
     out.push(minutes < patch.timeMinutes ? `The shortest setting is ${patch.timeMinutes} minutes, so pick a one-stop option for your ${minutes}.` : `I’ll keep it within ${patch.timeMinutes} minutes so it fits your ${minutes}.`);
   }
   if (dollars !== null && patch.budget !== dollars && dollars > 0) {
-    out.push(patch.budget === 0 ? `I’ll keep it free so it stays under $${dollars}.` : `I’ll keep it within $${patch.budget}.`);
+    const choices = BUDGET_OPTIONS.map((option) => (option === 0 ? "free" : `$${option}`)).join(", ").replace(/, ([^,]*)$/, " or $1");
+    out.push(patch.budget === 0 ? `I’ll keep it free so it stays under $${dollars}.` : `Budgets go ${choices}, so I’ll keep it within $${patch.budget} to stay under your $${dollars}.`);
   }
   return out;
 }

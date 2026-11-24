@@ -11,7 +11,7 @@ The interface stays plain: **say what you want, approve the read, choose a plan*
 ## User journey
 
 1. Tell Sidequest what you want to do and any time or budget limit, in the chat or the planner (one vibe choice, an optional activity, time and budget).
-2. Review a dialog naming Makers Studio and Campus Games with their origins, then allow or cancel. "Don't ask again in this tab" is optional and can be undone with "Ask me each time".
+2. Review a dialog naming Makers Studio and Campus Games with their origins, then allow or cancel. Once allowed, later plans on the same visit reuse the lists already read, without asking again or contacting either site. "Don't ask again in this tab" also skips the dialog after a reload; "Ask me each time" undoes both.
 3. If allowed, Sidequest reads each site's public manifest and its read-only `get_activities` action through the site's action bridge, with an empty argument object. Nothing about the visitor is sent.
 4. Sidequest ranks plans locally: up to three, each different, within the time and budget. Every stop links to its group. Choosing a plan opens its route, checkboxes, a wildcard challenge and a completion recap with a badge.
 
@@ -19,7 +19,7 @@ The interface stays plain: **say what you want, approve the read, choose a plan*
 
 One panel, two modes:
 
-- **Quick chat** (default, no key). A bounded parser in `sidequest/planner.js` reads activity words, mood, time and budget, matched as whole words. Greetings, thanks, help, booking requests and off-topic messages get a short reply and never open the dialog. Limits round down to the planner's options, and the reply says so.
+- **Quick chat** (default, no key). A bounded parser in `sidequest/planner.js` reads activity words, mood, time and budget, matched as whole words. A request with no vibe or activity ("I want to do something") gets one short question first, and the answer lists every option with its price. Greetings, thanks, help, booking requests and off-topic messages get a short reply and never open the dialog. Limits round down to the planner's options, and the reply says so.
 - **AI agent** (visitor's key). The hub's own network, `campus_sidequest`, runs in the browser through the agentic-web runtime with bring-your-own-key (Otari by default; any OpenAI-compatible provider). Its front agent uses three page actions: `website_get_sidequest_status`, `website_set_sidequest_choices` (write; validated against the planner's options) and `website_build_sidequest` (shows the page's dialog before any read). For "what does this group offer?" it calls the group's own network (`maker_studio` or `campus_games`) with a fixed, generic request after the runtime's consent card; that network loads from the group's origin and runs on the visitor's model. The runtime loads only when the visitor switches to the agent.
 
 ## Architecture
@@ -35,8 +35,8 @@ Activity lists are small fixed demo data, not live campus inventory.
 
 ## Checks
 
-- `node --test tests/sidequest.test.mjs`: 14 unit tests (parser, matching, ranking, limits, the agent's action definitions and files).
-- `node tests/e2e/run-sidequest-e2e.mjs`: 10 headless-Chrome checks on three origins, including the AI agent and site composition with a scripted router.
+- `node --test tests/sidequest.test.mjs`: 17 unit tests (parser, matching, ranking, limits, the agent's action definitions and files).
+- `node tests/e2e/run-sidequest-e2e.mjs`: 11 headless-Chrome checks on three origins, including the AI agent and site composition with a scripted router.
 
 ## Judging story
 
