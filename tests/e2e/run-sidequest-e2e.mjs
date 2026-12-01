@@ -423,9 +423,13 @@ async function main() {
   }
 }
 
+// An element that fits the viewport is scrolled into view and captured from the viewport
+// as drawn. Capturing beyond the viewport resizes it, which moves sticky panels such as
+// .side-agent out of the clip and gave blank images.
 async function shot(client, session, file, selector) {
-  const box = await client.evaluate(session, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.max(0, r.left + scrollX - 8), y: Math.max(0, r.top + scrollY - 8), width: r.width + 16, height: Math.min(r.height + 16, 3000) }; })()`);
-  const image = await client.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...box, scale: 1 } }, session);
+  const { fits, ...box } = await client.evaluate(session, `(() => { const node = document.querySelector(${JSON.stringify(selector)}); const fits = node.getBoundingClientRect().height + 16 <= innerHeight; if (fits) node.scrollIntoView({ block: "center" }); const r = node.getBoundingClientRect(); return { fits, x: Math.max(0, r.left + scrollX - 8), y: Math.max(0, r.top + scrollY - 8), width: r.width + 16, height: Math.min(r.height + 16, 3000) }; })()`);
+  await sleep(400);
+  const image = await client.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: !fits, clip: { ...box, scale: 1 } }, session);
   writeFileSync(file, Buffer.from(image.data, "base64"));
 }
 

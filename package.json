@@ -13,6 +13,9 @@
     "check": "node scripts/build.mjs --check",
     "test": "node --test tests/sidequest.test.mjs",
     "serve": "node scripts/serve-all.mjs",
-    "e2e": "node tests/e2e/run-sidequest-e2e.mjs"
+    "e2e": "node tests/e2e/run-sidequest-e2e.mjs",
+    "screenshots": "node scripts/capture-screenshots.mjs",
+    "new-publisher": "node scripts/new-publisher.mjs",
+    "check-listings": "node scripts/check-listings.mjs publishers/maker-studio publishers/campus-games"
   }
 }

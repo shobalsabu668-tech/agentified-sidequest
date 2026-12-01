@@ -1,6 +1,6 @@
 # Campus Sidequest
 
-**Status:** Implemented and tested locally (unit tests, plus headless-Chrome checks across three origins, including the AI agent path with a scripted router). Public hosting, a live check with a real model, and student feedback remain.
+**Status:** Implemented and tested locally (unit tests, plus headless-Chrome checks across three origins, including the AI agent path with a scripted router; last full run 2026-11-24). The "Why it fits" boxes, list dates and the starter kit were added after that run and have not been re-tested. Public hosting, a live check with a real model, and student feedback remain. Submission write-up: [SUBMISSION.md](SUBMISSION.md).
 
 ## The product
 
@@ -13,7 +13,7 @@ The interface stays plain: **say what you want, approve the read, choose a plan*
 1. Tell Sidequest what you want to do and any time or budget limit, in the chat or the planner (one vibe choice, an optional activity, time and budget).
 2. Review a dialog naming Makers Studio and Campus Games with their origins, then allow or cancel. Once allowed, later plans on the same visit reuse the lists already read, without asking again or contacting either site. "Don't ask again in this tab" also skips the dialog after a reload; "Ask me each time" undoes both.
 3. If allowed, Sidequest reads each site's public manifest and its read-only `get_activities` action through the site's action bridge, with an empty argument object. Nothing about the visitor is sent.
-4. Sidequest ranks plans locally: up to three, each different, within the time and budget. Every stop links to its group. Choosing a plan opens its route, checkboxes, a wildcard challenge and a completion recap with a badge. When nothing matches the visitor's activity words, Sidequest says so and shows the best options for their vibe instead; when nothing fits, it names the smallest bigger budget or time that would. If a group cannot be read, the visitor gets a plain message, and the technical reason goes to the browser console.
+4. Sidequest ranks plans locally: up to three, each different, within the time and budget. Every stop links to its group and names its place. Each card's "Why it fits" box gives the vibe or the request words it matched, the minutes used of the visitor's time, the cost against their budget, and each group's list with its demo label and update date (from the group's own `demo` and `updated` fields; lists older than 30 days show "may be out of date"). The AI agent gets the same facts as `whyItFits` and per-stop `listing`. Choosing a plan opens its route, checkboxes, a wildcard challenge and a completion recap with a badge. When nothing matches the visitor's activity words, Sidequest says so and shows the best options for their vibe instead; when nothing fits, it names the smallest bigger budget or time that would. If a group cannot be read, the visitor gets a plain message, and the technical reason goes to the browser console.
 
 ## The chat panel
 
@@ -30,6 +30,8 @@ One panel, two modes:
 - `scripts/build.mjs`: bundles the three Sidequest sites and validates their networks.
 - `scripts/serve-all.mjs`: starts the three static sites on separate loopback origins, with CORS on the public agent files.
 - `scripts/retarget-sidequest.mjs`: points the sites at three separate HTTPS origins and rebuilds.
+- `starter-kit/`: a template and guide for a campus group's own activity site; `scripts/new-publisher.mjs` creates one, and `scripts/check-listings.mjs` checks a list before it is published.
+- `scripts/capture-screenshots.mjs`: captures the screenshots in `docs/screenshots/` from the local sites.
 
 Activity lists are small fixed demo data, not live campus inventory.
 
@@ -53,4 +55,5 @@ A possible future business model is campus licensing for branded activity pages 
 2. Try the AI agent with a real key (Otari's challenge credits, or another provider) and tune the agent's instructions if the model strays.
 3. Review the hosted flow in a clean browser on desktop and mobile.
 4. Gather student feedback and refine the first-use flow.
-5. Capture honest screenshots and a sub-two-minute demo after the hosted flow works.
+5. Record the sub-two-minute demo ([DEMO_SCRIPT.md](DEMO_SCRIPT.md)) after the hosted flow works. Local screenshots are in `docs/screenshots/` (`npm run screenshots`); the AI agent one shows the agent before a provider is connected, so replace it once a real-model run has been checked.
+6. Before any real group's list replaces demo data, get what `starter-kit/README.md` lists under "What a hub needs from a real group".

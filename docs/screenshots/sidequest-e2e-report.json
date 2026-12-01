@@ -1,0 +1,70 @@
+{
+  "ranAt": "2026-11-24T18:48:40.186Z",
+  "results": [
+    {
+      "id": "S1",
+      "ok": true,
+      "detail": "group requests on load: 0; runtime loaded on load: false; manifest CORS: *; network CORS: *"
+    },
+    {
+      "id": "S2",
+      "ok": true,
+      "detail": "dialog opened: false; group requests: 0; reply: I’m the quick planner, not an AI, so I can only follow campus-break requests like “cards f; offers the AI agent: true"
+    },
+    {
+      "id": "S3",
+      "ok": true,
+      "detail": "planner: {\"mood\":\"make\",\"activityRequest\":\"zine\",\"timeMinutes\":30,\"budget\":0}; dialog names both origins: true; group requests while open: 0, after Not now: 0"
+    },
+    {
+      "id": "S4",
+      "ok": true,
+      "detail": "plans: Free/45 min · 2 stops: Fold a tiny zine + Co-op puzzle sprint | $2/40 min · 2 stops: Design a button badge + Photo scavenger sprint | $4/40 min · 2 stops: Sketch and swap + Puzzle and snack break; within 60 min and $5: true; repeated stops: 0; both bridges loaded: true,true; group requests that were not a plain GET or carried a key or cookie: 0"
+    },
+    {
+      "id": "S5",
+      "ok": true,
+      "detail": "second build asked: false, outcome success, contacted the groups: false; \"Ask me each time\" shown: true; asked after it: true; after \"don't ask\" and a reload: asked false, read again true; asked after forgetting again: true"
+    },
+    {
+      "id": "S6",
+      "ok": true,
+      "detail": "saved progress: {\"completed\":1,\"badges\":[\"First Steps\"]}; recap: Quest complete! You earned the First Steps badge. Fold a tiny zine → Co-op puzzle sprint ·"
+    },
+    {
+      "id": "S7",
+      "ok": true,
+      "detail": "runtime loaded before the switch: false; status before/after key: needs-key/ready; planner set by the agent: {\"mood\":\"make\",\"activityRequest\":\"zine\",\"timeMinutes\":30,\"budget\":0}; group requests while the page asked: 0; agent said: SIDEQUEST_PLAN: ok=true; options=1; top=Fold a tiny zine (Makers Studio)"
+    },
+    {
+      "id": "S8",
+      "ok": true,
+      "detail": "card names the group: true; network fetched before Allow: 0; fetched after: /agent-manifest.json, /maker_studio.network.json, /bridge/action-bridge.html, /runtime/action-bridge.js, /bridge/agent-manifest.json, /bridge/bridge-actions.js, /bridge/action-bridge.html, /runtime/action-bridge.js, /bridge/agent-manifest.json, /bridge/bridge-actions.js; agent said: SIDEQUEST_PARTNER: MAKER_FRONT: 8 activities, first Fold a tiny zine; asked \"Summarize your public demo activity list wi; partner was asked: \"Summarize your public demo activity list with names, times and costs. Summarize your publi\""
+    },
+    {
+      "id": "S9",
+      "ok": true,
+      "detail": "model requests: 7 (sidequest, maker_front); without the key: 0; other model: 0; hub agent tools: maker_studio, campus_games, website_get_sidequest_status, website_set_sidequest_choices, website_build_sidequest, website_start_quest, website_mark_stop_done, render_cruse; Makers Studio agent tools: website_get_activities, render_cruse"
+    },
+    {
+      "id": "S10",
+      "ok": true,
+      "detail": "CSP violations: none; page errors: none"
+    },
+    {
+      "id": "S11",
+      "ok": true,
+      "detail": "\"HEYY\": \"Hey! What do you feel like doi…\"; vague request: dialog false, reply \"Sure! What kind of thing: meet people, m…\"; planner after \"5$\": {\"mood\":\"meet\",\"activityRequest\":\"\",\"timeMinutes\":60,\"budget\":5}; first answer lists a paid option: true; repeats say so: true/true; $7 explained: true; dialogs in the whole conversation: 1; CSP violations or page errors: 0"
+    },
+    {
+      "id": "S12",
+      "ok": true,
+      "detail": "\"flower\": ok true, requestMatched false, cards 3, status \"Nothing matched “flower” within 60 minutes, free, so here ar…\"; \"collage\" at $0: suggestion {\"budget\":5}; agent started option 2: true, ticked stop 1: true, box ticked: true, wildcard: true, local time 00:18, stop 9 refused: true; group down: \"Makers Studio isn’t answering right now. Try again in a minute.\"; CSP violations or page errors: 0"
+    },
+    {
+      "id": "S13",
+      "ok": true,
+      "detail": "agent ready; the agent got the message and answered:  then ask you before I read the campus groups' public lists. | tell me a joke | UNSCRIPTED"
+    }
+  ]
+}
