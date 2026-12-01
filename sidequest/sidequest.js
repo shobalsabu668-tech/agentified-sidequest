@@ -6,7 +6,7 @@
 // visitor switches the chat to it (site.js), and it drives the same planner through the
 // actions in site-actions.js.
 import { ActionBridgeClient, sameOriginAsset } from "./runtime/action-transport.js";
-import { MOODS, TIME_OPTIONS, BUDGET_OPTIONS, parseMessage, findPlans, nearMisses } from "./planner.js";
+import { MOODS, TIME_OPTIONS, BUDGET_OPTIONS, parseMessage, findPlans, nearMisses, explainPlan, listingFreshness } from "./planner.js";
 
 // scripts/retarget-sidequest.mjs rewrites these two base URLs for hosting.
 const PEERS = [
@@ -183,7 +183,9 @@ async function fetchPeer(peer) {
     // Nothing about the visitor is sent: the read takes no arguments.
     const result = await client.request("execute", { name: action.name, args: {}, requestId });
     if (!Array.isArray(result?.activities)) throw new Error(`${peer.name} returned an invalid activity list.`);
-    return { peer, activities: result.activities };
+    // The group's own word on how current its list is, shown with every plan that uses it.
+    const listing = { demo: result.demo === true, updated: typeof result.updated === "string" ? result.updated : null };
+    return { peer, activities: result.activities, listing };
   } finally {
     client.dispose();
   }
@@ -197,12 +199,26 @@ function setAgentStep(id, state, text) {
   if (description && text) description.textContent = text;
 }
 
-const planSummary = (plan) => ({
-  label: plan.label,
-  minutes: plan.minutes,
-  cost: plan.cost,
-  stops: plan.stops.map(({ peer, item }) => ({ title: item.title, source: peer.name, duration: item.duration, cost: item.cost, setting: item.setting || "", url: `${peer.base}/` })),
-});
+/** Each group's list freshness, by peer id, from the lists read on this visit. */
+const freshnessOf = (lists) => Object.fromEntries((lists || []).map(({ peer, listing }) => [peer.id, listingFreshness(listing)]));
+
+/**
+ * A plan as the agent sees it. Given the choices, it also says why the plan fits and how
+ * fresh each stop's list is, so the agent can explain the plan from these facts alone.
+ */
+function planSummary(plan, choices = null, freshness = {}) {
+  const why = choices ? explainPlan(plan, choices, freshness) : null;
+  return {
+    label: plan.label,
+    minutes: plan.minutes,
+    cost: plan.cost,
+    stops: plan.stops.map(({ peer, item }) => ({
+      title: item.title, source: peer.name, duration: item.duration, cost: item.cost, setting: item.setting || "", url: `${peer.base}/`,
+      ...(choices ? { listing: (freshness[peer.id] || listingFreshness({})).label } : {}),
+    })),
+    ...(why ? { whyItFits: [why.fit, why.time, why.budget] } : {}),
+  };
+}
 
 /**
  * Build plans from the current choices: ask, read both public lists, rank them here.
@@ -285,8 +301,9 @@ async function runBuild() {
     }
     const requestMatched = shown === choices;
     setAgentStep("match", "done", requestMatched ? `${plans.length} option${plans.length === 1 ? "" : "s"} fit your limits` : `No match for “${choices.activityRequest}”: ${optionCount(plans.length)} for your vibe`);
+    const freshness = freshnessOf(lists);
     lastPlan = { ...plans[0], choices: shown, options: plans };
-    renderPlans(plans, shown);
+    renderPlans(plans, shown, freshness);
     status.dataset.kind = requestMatched ? "success" : "";
     status.textContent = requestMatched
       ? "Done. Pick an option below to start your quest."
@@ -295,7 +312,7 @@ async function runBuild() {
     return {
       ok: true,
       choices,
-      options: plans.map(planSummary),
+      options: plans.map((plan) => planSummary(plan, shown, freshness)),
       reusedLists: reused,
       ...(requestMatched ? {} : { requestMatched: false }),
       ...(suggestions.length ? { suggestions } : {}),
@@ -328,7 +345,27 @@ function groupLink(peer, text) {
   return link;
 }
 
-function renderPlans(plans, choices) {
+/**
+ * A plan card's "Why it fits" list: the vibe or request it matches, its time and cost
+ * against the visitor's limits, and each group's list with its update date.
+ */
+function whyList(plan, choices, freshness) {
+  const why = explainPlan(plan, choices, freshness);
+  const list = el("dl", "plan-why");
+  const row = (term, ...values) => {
+    list.append(el("dt", "", term));
+    for (const value of values) list.append(typeof value === "string" ? el("dd", "", value) : value);
+  };
+  row(choices.activityRequest ? "Request" : "Vibe", why.fit);
+  row("Time", why.time);
+  row("Budget", why.budget);
+  row("Source", ...why.sources.map((source) => el("dd", source.stale ? "is-stale" : "", `${source.name}: ${source.label}`)));
+  const box = el("div", "plan-why-box");
+  box.append(el("p", "plan-why-title", "Why it fits"), list);
+  return box;
+}
+
+function renderPlans(plans, choices, freshness = {}) {
   const root = $("#quest-result");
   root.replaceChildren();
   activeQuest = null;
@@ -348,18 +385,18 @@ function renderPlans(plans, choices) {
     const list = el("ol", "plan-stops");
     plan.stops.forEach(({ peer, item }) => {
       const row = el("li");
-      row.append(el("strong", "", item.title), el("span", "", `${peer.name} · ${item.duration} min · ${formatCost(item.cost)}`), groupLink(peer, "View group ↗"));
+      row.append(el("strong", "", item.title), el("span", "", [peer.name, item.setting, `${item.duration} min`, formatCost(item.cost)].filter(Boolean).join(" · ")), groupLink(peer, "View group ↗"));
       list.append(row);
     });
     const choose = el("button", "choose-quest-button", "Choose this quest →");
     choose.type = "button";
     choose.addEventListener("click", () => startQuest(plan, choices));
-    card.append(head, el("p", "plan-time", `${plan.minutes} min · ${plan.stops.length === 1 ? "1 activity" : `${plan.stops.length} stops`}`), list, choose);
+    card.append(head, el("p", "plan-time", `${plan.minutes} min · ${plan.stops.length === 1 ? "1 activity" : `${plan.stops.length} stops`}`), list, whyList(plan, choices, freshness), choose);
     grid.append(card);
   });
   root.append(grid);
   const why = choices.activityRequest ? "Ranked by how closely each listing matches your request" : `Matched to your ${MOODS[choices.mood]?.adjective || ""} vibe`;
-  root.append(el("p", "quest-why", `${why}, from both groups’ public sample lists. Each group lists its own access and hours.`));
+  root.append(el("p", "quest-why", `${why}, from both groups’ public sample lists. Each group publishes its own list and its update date; check the group’s page for access and hours.`));
 }
 
 const WILDCARDS = {
@@ -634,7 +671,10 @@ export const Sidequest = {
   markStop,
   status: () => ({
     choices: currentChoices(),
-    sources: PEERS.map((peer) => ({ name: peer.name, url: `${peer.base}/`, network: peer.network })),
+    sources: PEERS.map((peer) => {
+      const read = approvedLists?.find((list) => list.peer.id === peer.id);
+      return { name: peer.name, url: `${peer.base}/`, network: peer.network, ...(read ? { listing: listingFreshness(read.listing).label } : {}) };
+    }),
     lastPlan: lastPlan ? {
       minutes: lastPlan.minutes,
       cost: lastPlan.cost,

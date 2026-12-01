@@ -10,6 +10,11 @@ export const ACTIVITIES = [
   { id: "trail-challenge", title: "Trail challenge with a drink", description: "Follow a quick campus trail challenge, with a drink for the walk.", duration: 25, cost: 5, moods: ["move", "meet"], setting: "Around campus" },
 ];
 
+// demo: these are sample listings, not scheduled events.
+// updated: the date (YYYY-MM-DD) this list was last checked or edited. Change it whenever
+// the list changes; Sidequest shows it next to every plan that uses this list.
+export const LISTING = { demo: true, updated: "2026-11-22" };
+
 export function getActivities() {
-  return { source: "Campus Games", updated: "Demo listings", activities: ACTIVITIES.map((item) => ({ ...item, moods: [...item.moods] })) };
+  return { source: "Campus Games", ...LISTING, activities: ACTIVITIES.map((item) => ({ ...item, moods: [...item.moods] })) };
 }

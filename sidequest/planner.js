@@ -69,6 +69,9 @@ const RESET = /\b(start over|reset|clear (?:my )?(?:choices|filters|plan)|new pl
 const SURPRISE = /\b(surprise me|surprise|anything|whatever|bored|boring|dont care|dont know|dont mind|no idea|you pick|you choose|you decide|up to you|random|either)\b/;
 // Asking for something short, whatever time is free: the planner's shortest setting.
 const QUICK = /\b(quick|quickly|short|fast|brief|in a hurry|not much time|little time)\b/;
+// Exact end times need the AI agent, which can compare them with the visitor's local time.
+// Quick chat must not silently ignore an end-time constraint and build a longer plan.
+const DEADLINE = /\b(?:until|till|til|by|before)\s+(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|noon|midnight)(?![a-z])/;
 // "Make me a plan" asks for a plan; it is not the "make something" vibe.
 const MAKE_A_PLAN = /\bmake (?:me|us|it|one|a (?:plan|sidequest|quest|break|trip))\b/g;
 
@@ -242,6 +245,12 @@ export function parseMessage(message, state = {}) {
   if (THANKS.test(text)) return { kind: "thanks", patch: {}, reply: "Have a good break! Message me any time you want another plan." };
   if (ACK.test(text)) return { kind: "ack", patch: {}, reply: "Whenever you’re ready, tell me what you feel like doing, like “cards for 30 minutes, free”, or say “surprise me”." };
 
+  if (DEADLINE.test(text)) return {
+    kind: "unknown",
+    patch: {},
+    reply: "I don't want to guess how much time you have from an end time. Ask the AI agent; it can compare the deadline with your local time.",
+  };
+
   const { minutes, rest } = readTime(text);
   const dollars = readBudget(rest);
   const mood = readMood(rest.replace(MAKE_A_PLAN, " "));
@@ -414,4 +423,74 @@ export function nearMisses(lists, choices) {
   if (singles.length || budget === undefined || timeMinutes === undefined) return singles;
   const both = attempt({ budget, timeMinutes });
   return both.plans.length ? [both] : [];
+}
+
+// ---- Why a plan fits, and how fresh its listings are --------------------------------------
+
+// A list older than this many days is shown as "may be out of date".
+export const STALE_AFTER_DAYS = 30;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * How fresh a group's activity list is, from the fields its get_activities result carries.
+ *
+ * :param listing: {demo?, updated?}: demo is true for sample data; updated is the date
+ *     (YYYY-MM-DD) the group last checked or edited its list.
+ * :param today: The visitor's current date.
+ * :return: {demo, updated (YYYY-MM-DD or null), ageDays (or null), stale, label}. label
+ *     reads like "Demo list, updated 22 Nov 2026" or "List has no update date".
+ */
+export function listingFreshness(listing = {}, today = new Date()) {
+  const demo = listing.demo === true;
+  const match = typeof listing.updated === "string" ? listing.updated.match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
+  const date = match ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))) : null;
+  const valid = Boolean(date) && date.getUTCMonth() === Number(match[2]) - 1 && date.getUTCDate() === Number(match[3]);
+  const kind = demo ? "Demo list" : "List";
+  if (!valid) return { demo, updated: null, ageDays: null, stale: false, label: `${kind} has no update date` };
+  const now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const ageDays = Math.max(0, Math.round((now - date.getTime()) / 86400000));
+  const stale = ageDays > STALE_AFTER_DAYS;
+  const day = `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+  return { demo, updated: match[0], ageDays, stale, label: `${kind}, updated ${day}${stale ? "; may be out of date" : ""}` };
+}
+
+/** The search terms one listing matches, in the order given. */
+function matchedTerms(item, terms) {
+  const text = `${item.title || ""} ${item.description || ""} ${item.setting || ""} ${(item.moods || []).join(" ")}`;
+  return terms.filter((term) => hasTerm(text, term));
+}
+
+/**
+ * Why a plan fits the visitor's choices, from the plan's own facts only.
+ *
+ * :param plan: A plan from findPlans(): {stops: [{peer, item}], minutes, cost}.
+ * :param choices: The choices it was ranked for: {mood, timeMinutes, budget, activityRequest}.
+ * :param freshness: {peerId: listingFreshness()} for the groups whose lists were read.
+ * :return: {fit, time, budget, sources}: short phrases for the plan card, where sources
+ *     is [{name, label, stale}], one per group in the plan.
+ */
+export function explainPlan(plan, choices, freshness = {}) {
+  const stops = plan.stops || [];
+  const terms = searchTerms(choices.activityRequest || "");
+  let fit;
+  if (terms.length) {
+    const found = [...new Set(stops.flatMap(({ item }) => matchedTerms(item, terms)))];
+    fit = found.length ? `Matches ${found.map((term) => `“${term}”`).join(", ")}` : `Close to “${choices.activityRequest}”`;
+  } else {
+    const adjective = MOODS[choices.mood]?.adjective || "short";
+    fit = stops.length > 1 ? `Both stops suit a ${adjective} break` : `Suits a ${adjective} break`;
+  }
+  const spare = choices.timeMinutes - plan.minutes;
+  const time = `${plan.minutes} of your ${choices.timeMinutes} min${spare > 0 ? `, ${spare} to spare` : ""}`;
+  const left = choices.budget - plan.cost;
+  const budget = plan.cost === 0
+    ? (choices.budget === 0 ? "Free, as you asked" : `Free; keeps your $${choices.budget}`)
+    : `$${plan.cost} of your $${choices.budget}${left > 0 ? `, $${left} left` : ""}`;
+  const sources = [];
+  for (const { peer } of stops) {
+    if (sources.some((source) => source.name === peer.name)) continue;
+    const fresh = freshness[peer.id] || listingFreshness({});
+    sources.push({ name: peer.name, label: fresh.label, stale: fresh.stale });
+  }
+  return { fit, time, budget, sources };
 }
