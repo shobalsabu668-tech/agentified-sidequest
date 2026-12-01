@@ -9,6 +9,11 @@ export const ACTIVITIES = [
   { id: "photo-walk-kit", title: "Campus photo walk kit", description: "Take a short photo walk with a printed prompt card and a mini photo frame.", duration: 25, cost: 5, moods: ["move", "make"], setting: "Around campus" },
 ];
 
+// demo: these are sample listings, not scheduled events.
+// updated: the date (YYYY-MM-DD) this list was last checked or edited. Change it whenever
+// the list changes; Sidequest shows it next to every plan that uses this list.
+export const LISTING = { demo: true, updated: "2026-11-22" };
+
 export function getActivities() {
-  return { source: "Makers Studio", updated: "Demo listings", activities: ACTIVITIES.map((item) => ({ ...item, moods: [...item.moods] })) };
+  return { source: "Makers Studio", ...LISTING, activities: ACTIVITIES.map((item) => ({ ...item, moods: [...item.moods] })) };
 }

@@ -9,7 +9,7 @@
 
 export class AssistantMount {
   static GREETING = "I'm the Sidequest agent. Tell me what you feel like doing and how much time or money you have. I'll set up the planner, then ask you before I read the campus groups' public lists.";
-  static KEY_NEEDED = "To start, add an AI provider key in ⚙ AI model settings below. Otari is the default; OpenAI, OpenRouter, Google AI Studio, Groq and Anthropic work too. Your key is saved in this browser only.";
+  static KEY_NEEDED = "To start, open ⚙ AI model settings below. Quickest: select Connect with OpenRouter and sign in. It's free, uses a free model with a daily limit, and needs nothing copied. Or paste a key from Otari, OpenAI, Google AI Studio, Groq or Anthropic. Your key is saved in this browser only.";
   static engine = null;
   static starting = null;
 
@@ -29,7 +29,7 @@ export class AssistantMount {
       const needsKey = !booted.engine.mockLLM && (!booted.engine.byokKey || booted.engine.byokKey === "demo");
       status.dataset.state = needsKey ? "needs-key" : "ready";
       status.textContent = needsKey
-        ? "Needs your AI key. No key? Quick chat works without one."
+        ? "Needs an AI provider: Connect with OpenRouter is free. Or use Quick chat, no sign-in."
         : "Ready. Your messages go to your AI provider; the groups' lists are read only after you approve.";
       // The runtime's first message repeats the network's description; say what to do instead.
       const first = document.querySelector("#ns-msgs .ns-msg.bot");

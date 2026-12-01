@@ -1,0 +1,19 @@
+{
+  "brand": "{{GROUP_NAME}}",
+  "networks": [{
+    "name": "{{NETWORK}}",
+    "front_man": "{{NETWORK}}_guide",
+    "hocon": "./{{NETWORK}}.network.json",
+    "description": "Explore {{GROUP_NAME}}'s public activity list.",
+    "tags": ["agentified-website", "campus-activity"],
+    "sample_queries": ["What fits a 30-minute break?", "Which activities are free?", "Can you reserve me a place?"]
+  }],
+  "llm_router": { "base_url": "https://api.otari.ai/api/v1", "mock": false, "byok_router": "https://api.otari.ai/api/v1" },
+  "allowed_peers": [],
+  "peer_policy": { "mode": "closed", "deny_origins": [], "note": "This site calls no other sites. It shares only its public read-only activity list." },
+  "agent_mcp": { "protocol": "nsdeploy-agent-mcp/v1", "network": "{{NETWORK}}", "front_man": "{{NETWORK}}_guide", "available": false, "reason": "This is a static bundle; a public MCP facade requires an application host." },
+  "theme": { "primary": "#6658cc" },
+  "linking": { "protocol": "nsdeploy-link/v1", "exports": [{ "network": "{{NETWORK}}", "front_man": "{{NETWORK}}_guide", "aliases": ["{{NETWORK}}", "{{NETWORK}}_guide"], "url": "{{NETWORK}}" }], "imports": [], "link_updates": { "mode": "browser-local" } },
+  "deployment": { "mode": "static", "self_contained_runtime": true, "browser_mock": false, "direct_byok": true, "direct_mcp_requires_cors": true, "public_mcp_facade": false },
+  "actions": { "version": 1, "module": "./site-actions.js", "bridge": "./bridge/action-bridge.html", "agentTools": ["get_activities"] }
+}

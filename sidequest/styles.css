@@ -142,6 +142,7 @@ button, input { font: inherit; color: inherit; }
 .step-no { color: var(--dim); font: 500 12px/1 var(--mono); }
 .step-card strong { margin-top: 12px; color: #fff; font-size: 21px; font-weight: 500; letter-spacing: -.03em; }
 .step-card p { margin: 8px 0 0; color: var(--muted); font-size: 15px; }
+.step-card p { min-height: 2lh; } /* keeps the three step titles in line when one description is a single line */
 
 /* ---- Planner ---------------------------------------------------------------------------- */
 .planner { display: grid; grid-template-columns: minmax(0, 1fr) 400px; grid-template-areas: "main chat"; align-items: start; gap: 18px; margin-top: 44px; }
@@ -197,6 +198,7 @@ button, input { font: inherit; color: inherit; }
 .chat-message { width: fit-content; max-width: 90%; margin: 0; padding: 11px 13px; border: 1px solid var(--line-2); border-radius: 14px 14px 14px 4px; background: #151517; color: #d4d4d8; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-message.user-message { align-self: flex-end; border-color: transparent; border-radius: 14px 14px 4px 14px; background: var(--gta); color: #0a0a0a; font-weight: 500; }
 .chat-message.pending-message { color: var(--muted); font-style: italic; }
+.chat-message .chat-handoff { display: flex; min-height: 34px; margin-top: 10px; padding: 0 12px; font-size: 13px; }
 .chat-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .chat-form input { min-height: 44px; font-size: 14px; }
 .chat-form .btn { min-height: 44px; }
@@ -276,6 +278,12 @@ button, input { font: inherit; color: inherit; }
 .plan-stops li span { color: var(--muted); font-size: 12px; }
 .plan-stops li a { width: fit-content; color: #f472d0; font-size: 12px; text-decoration: none; }
 .plan-stops li a:hover { text-decoration: underline; }
+.plan-why-box { margin: 0 0 16px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: #09090a; }
+.plan-why-title { margin: 0 0 8px; color: var(--muted); font: 500 10.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.plan-why { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; margin: 0; font-size: 12px; line-height: 1.4; }
+.plan-why dt { grid-column: 1; color: var(--muted); font: 500 10.5px/1.55 var(--mono); text-transform: lowercase; }
+.plan-why dd { grid-column: 2; margin: 0; color: var(--fg-2); overflow-wrap: anywhere; }
+.plan-why dd.is-stale { color: var(--gold); }
 .quest-why { margin: 14px 0 0; color: var(--dim); font-size: 12.5px; }
 .choose-quest-button { min-height: 38px; margin-top: auto; padding: 0 14px; font-size: 13.5px; }
 .share-quest-button, .wildcard-card button { padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 9px; background: #151517; color: #e4e4e7; font-size: 13px; cursor: pointer; transition: border-color .25s ease, color .25s ease; }
