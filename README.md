@@ -9,6 +9,10 @@ update date. The visitor approves each read; their mood, time and budget stay on
 device. The listings are demo examples, not scheduled events. There are no accounts,
 bookings or payments.
 
+**Live demo:** <https://campus-sidequest.netlify.app/>. The two activity sites run on their
+own origins: <https://sidequest-makers-studio.netlify.app/> and
+<https://sidequest-campus-games.netlify.app/>.
+
 ![Three plans, each with a "Why it fits" box](docs/screenshots/sidequest-01-plans.png)
 
 ## Run locally
@@ -74,5 +78,6 @@ node scripts/retarget-sidequest.mjs --sidequest <hub-url> --maker <makers-url> -
 
 Then deploy `sidequest/`,
 `publishers/maker-studio/` and `publishers/campus-games/` separately to static hosts that
-serve the included `_headers` rules. Listings are fixed demo data, and the sites are not
-hosted by this repository.
+serve the included `_headers` rules. The live demo is deployed this way to three Netlify
+sites from a retargeted copy; this repository keeps the local origins. Listings are fixed
+demo data.

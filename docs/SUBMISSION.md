@@ -3,19 +3,22 @@
 **Turn a gap between classes into a small campus adventure, planned from activity lists
 that campus groups publish themselves.**
 
-> **Status, stated plainly.** A working local prototype. All activity listings are demo
-> data from two fictional groups, Makers Studio and Campus Games, and are labelled as
-> such everywhere they appear. It is not hosted yet, the AI agent has not been tried
-> with a real model yet, and no students have used it yet. There are no partners, usage
-> figures or results to report.
+> **Status, stated plainly.** A working prototype, hosted at
+> <https://campus-sidequest.netlify.app/>. All activity listings are demo data from two
+> fictional groups, Makers Studio and Campus Games, and are labelled as such everywhere
+> they appear. The AI agent has not been tried with a real model yet, and no students
+> have used it yet. There are no partners, usage figures or results to report.
 
 ## Fill in before submitting
 
-- [ ] Hosted URLs for the hub and both activity sites (see the README's "Hosting")
+- [x] Hosted URLs: the hub <https://campus-sidequest.netlify.app/>, Makers Studio
+  <https://sidequest-makers-studio.netlify.app/> and Campus Games
+  <https://sidequest-campus-games.netlify.app/>
 - [ ] Demo video link (script: [DEMO_SCRIPT.md](DEMO_SCRIPT.md))
 - [ ] Team names and roles
 - [ ] Any fields the challenge's official form asks for that this page does not cover
-- [ ] A fresh `npm test` and `npm run e2e` run after the latest changes
+- [x] A fresh `npm test` and `npm run e2e` run after the latest changes (both passed on
+  2026-12-01)
 
 ## The idea
 
@@ -106,17 +109,20 @@ The three sites must run on three different origins; locally they use
 
 ## What has been checked
 
-- The last full run of `npm run e2e` (13 headless-Chrome checks across the three local
-  origins, with a scripted model router) passed on 2026-11-24. Its report is
-  `screenshots/sidequest-e2e-report.json`.
-- The "Why it fits" boxes, list dates, starter kit and screenshot script were added
-  afterwards. They have been run locally to make the screenshots and to generate a
-  sample group site, but the unit tests and e2e checks **have not been re-run since**.
+- On 2026-12-01, after the latest changes, `npm test` (20 unit tests) and `npm run e2e`
+  (13 headless-Chrome checks across the three local origins, with a scripted model
+  router) both passed. The report in `screenshots/sidequest-e2e-report.json` is from the
+  earlier run on 2026-11-24.
+- The hosted sites passed a browser check on 2026-12-01: no group site is contacted
+  before consent; after it, both lists are read across origins with plain GET requests
+  carrying no key or cookie; three plans appear with their list dates; the AI agent's
+  runtime loads; both group pages render; and there are no Content Security Policy
+  violations or page errors.
 
 ## Limits and next steps
 
-- **Hosting:** three HTTPS origins are needed; `scripts/retarget-sidequest.mjs` points
-  the sites at them.
+- **Hosting:** the demo runs on three Netlify origins, deployed from a copy retargeted
+  with `scripts/retarget-sidequest.mjs`; the repository itself keeps the local origins.
 - **Real model:** try the AI agent with a real provider and tune its instructions if it
   strays.
 - **Real groups:** any real group's list replaces demo data only with the group's

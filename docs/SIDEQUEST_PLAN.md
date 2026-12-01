@@ -1,6 +1,6 @@
 # Campus Sidequest
 
-**Status:** Implemented and tested locally (unit tests, plus headless-Chrome checks across three origins, including the AI agent path with a scripted router; last full run 2026-11-24). The "Why it fits" boxes, list dates and the starter kit were added after that run and have not been re-tested. Public hosting, a live check with a real model, and student feedback remain. Submission write-up: [SUBMISSION.md](SUBMISSION.md).
+**Status:** Implemented, tested and hosted. The unit tests and the headless-Chrome checks across three origins (including the AI agent path with a scripted router) passed on 2026-12-01, after the "Why it fits" boxes, list dates and starter kit were added. The demo is hosted at <https://campus-sidequest.netlify.app/>, with the two activity sites on their own Netlify origins. A live check with a real model and student feedback remain. Submission write-up: [SUBMISSION.md](SUBMISSION.md).
 
 ## The product
 
@@ -51,7 +51,7 @@ A possible future business model is campus licensing for branded activity pages 
 
 ## Next work
 
-1. Choose three HTTPS origins, run `node scripts/retarget-sidequest.mjs --sidequest <hub> --maker <makers> --games <games>`, and deploy the three folders.
+1. Done on 2026-12-01: the hub, Makers Studio and Campus Games run at <https://campus-sidequest.netlify.app/>, <https://sidequest-makers-studio.netlify.app/> and <https://sidequest-campus-games.netlify.app/>, deployed from a copy retargeted with `node scripts/retarget-sidequest.mjs --sidequest <hub> --maker <makers> --games <games>`.
 2. Try the AI agent with a real key (Otari's challenge credits, or another provider) and tune the agent's instructions if the model strays.
 3. Review the hosted flow in a clean browser on desktop and mobile.
 4. Gather student feedback and refine the first-use flow.
