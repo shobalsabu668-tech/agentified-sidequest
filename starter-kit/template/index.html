@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https:; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+    <meta name="description" content="Short campus breaks from {{GROUP_NAME}}.">
+    <meta name="theme-color" content="#fbf6ee">
+    <title>{{GROUP_NAME}} | Campus activities</title>
+    <link rel="stylesheet" href="kit/publisher.css">
+    <script type="module" src="activities-page.js"></script>
+    <script type="module" src="site.js"></script>
+  </head>
+  <body data-brand="starter">
+    <a class="skip" href="#activities">Skip to activities</a>
+    <header class="bar"><a class="brand" href="./"><span class="brand-mark">{{MARK}}</span> {{GROUP_NAME}}</a><a class="back-link" href="{{HUB_URL}}/#planner">Back to Sidequest <span>↗</span></a></header>
+    <main>
+      <section class="hero">
+        <!-- Edit this copy to describe your group in your own words. -->
+        <div class="hero-copy"><p class="eyebrow">INDEPENDENT CAMPUS GROUP</p><h1>Short breaks,<br><em>shared openly.</em></h1><p>Small activities that fit between classes, listed by the people who run them.</p><a class="primary" href="#activities">See activities <span>↓</span></a><div class="trust"><span>OPEN LIST</span><span>NO SIGN-UP</span><span id="list-kind">DEMO ACTIVITIES</span></div></div>
+        <div class="hero-object" aria-hidden="true"><div class="orbit"></div><div class="paper-back"></div><div class="paper"><span class="paper-label">{{MARK}}</span><b>SMALL<br>BREAKS<br>HERE</b><i>pick one and go</i><span class="paper-star">✳</span></div></div>
+      </section>
+      <section class="activity-section" id="activities"><div class="section-head"><div><p class="eyebrow">PICK YOUR NEXT BREAK</p><h2>Our activities</h2></div><p id="list-status">Loading the list…</p></div><div class="activity-grid" id="activity-grid" aria-live="polite"></div></section>
+      <section class="assistant-wrap"><div class="assistant-intro"><span class="spark">✳</span><div><p class="eyebrow">OPTIONAL AI GUIDE</p><h2>Questions about an activity?</h2><p>Ask what is on this public list. No sign-up or booking tools are connected.</p></div></div><p id="assistant-status" role="status">Connecting the optional guide…</p><div id="agent-app"><div data-ns-slot="header"></div><div class="assistant-panels"><div data-ns-slot="chat"></div><div data-ns-slot="agents"></div></div><div data-ns-slot="settings"></div></div></section>
+      <p class="disclaimer" id="disclaimer">{{GROUP_NAME}} does not collect registrations or payments here. Check with the group for current times and places.</p>
+    </main>
+    <footer><a class="brand" href="./"><span class="brand-mark">{{MARK}}</span> {{GROUP_NAME}}</a><a href="{{HUB_URL}}/">Campus Sidequest</a><a href="agent-manifest.json">Agent network files</a></footer>
+  </body>
+</html>
